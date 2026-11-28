@@ -39,5 +39,18 @@ theorem normal_transition : Repaired binary16 ((2:ℚ)^(-14:ℤ)) := by
 theorem decoded_large_product : ∃ w, Binary64.decode w = some (65504*65504) :=
   binary32_has_binary64_word large_product
 
+/-- Model-level bfloat16 control, not a native encoding or conversion. -/
+def bfloat16 : Format := binary 8 (-126) 127 (by decide) (by decide)
+
+theorem bfloat_small : Repaired bfloat16 ((2:ℚ)^(-126:ℤ)) := by
+  refine ⟨128,-126,by norm_num [Admitted,bfloat16,binary],by decide,by decide,Or.inl ?_⟩
+  norm_num [eval,bfloat16,binary,shift]
+
+theorem bfloat_product_not_binary32 :
+    ¬ Repaired binary32 (((2:ℚ)^(-126:ℤ))*2^(-126:ℤ)) := by
+  intro h
+  have hp := positive_minimum h (by positivity)
+  norm_num [binary32,binary,shift] at hp
+
 end GeneralizedIntervalArithmetic.BinaryFormatReuseChecks
 #audit_namespace GeneralizedIntervalArithmetic.BinaryFormatReuseChecks

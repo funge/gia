@@ -65,6 +65,25 @@ theorem product_format {F G H : Format} (hf : F.radix = H.radix)
   rw [hv]
   rcases hx with rfl | rfl <;> rcases hy with rfl | rfl <;> simp
 
+/-- Every positive repaired value is at least one minimum-exponent unit. -/
+theorem positive_minimum {F : Format} {q : ℚ} (hq : Repaired F q) (hp : 0 < q) :
+    (F.radix:ℚ)^(F.minExponent-shift F) ≤ q := by
+  obtain ⟨n,e,_,he,_,hq⟩ := hq
+  rcases hq with rfl | rfl
+  · have hn : 1 ≤ n := by
+      by_contra hh
+      have hz : n = 0 := by omega
+      simp [hz,eval] at hp
+    have hpow : (F.radix:ℚ)^(F.minExponent-shift F) ≤ (F.radix:ℚ)^(e-shift F) :=
+      zpow_le_zpow_right₀ (by have := F.radix_ge_two; norm_cast; omega) (by omega)
+    apply hpow.trans
+    unfold eval
+    have hc : (1:ℚ) ≤ n := by exact_mod_cast hn
+    have hpos : 0 ≤ (F.radix:ℚ)^(e-shift F) := by have := F.radix_ge_two; positivity
+    simpa using mul_le_mul_of_nonneg_right hc hpos
+  · have := eval_nonnegative F n e
+    linarith
+
 theorem binary16_to_binary32 {q : ℚ} (h : Repaired binary16 q) : Repaired binary32 q :=
   include_format (by rfl) (by decide) (by norm_num [binary16,binary32,binary,shift])
     (by norm_num [binary16,binary32,binary,shift]) h

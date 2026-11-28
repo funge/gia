@@ -33,6 +33,13 @@ binary32, and binary32 embeds in the *existing* binary64 format.
 `binary32_has_binary64_word` therefore produces an existential raw word whose
 exact decoder returns the same rational value.
 
+`positive_minimum` gives a general lower bound on positive repaired values.
+The bfloat16 control admits 2^-126 but proves its square is not representable in
+binary32: 2^-252 is below the binary32 minimum positive unit 2^-149.
+Thus sufficient coefficient precision alone does not justify the product rule;
+its exponent hypotheses matter independently. This control does not implement
+bfloat16 encoding or conversion.
+
 This is mathematical finite-value representability. It does not prove a native
 binary16/binary32 encoding, conversion, multiply instruction, rounding mode,
 NaN/infinity behavior, signed-zero bits, or tensor-core behavior. Rational zero
