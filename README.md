@@ -928,3 +928,5 @@ The [signed-fraction coverage construction](SIGNED_EXTRACTION.md) closes
 §2.15.7 mathematical coverage with a labeled nearest-integer tie convention,
 exact finite/infinite recovery and terminating rational extraction. It does not
 identify that construction with the unspecified interval Euclidean algorithm.
+
+Finite-format reuse and mixed-precision proof boundaries: [shared binary formats](BINARY_FORMAT_REUSE.md).

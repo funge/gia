@@ -612,3 +612,6 @@ name = "LogisticModelInference"
 
 [[lean_lib]]
 name = "ReluNetworkInference"
+
+[[lean_lib]]
+name = "BinaryFormatReuse"
