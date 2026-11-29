@@ -69,7 +69,7 @@ def X : Fin 2 → Bounds ℚ := ![⟨1,2⟩,⟨0,1⟩]
 def B : Bounds ℚ := ⟨1/2,1/2⟩
 
 theorem program_result : run add mul 0 W X B = some ⟨3/2,9/2⟩ := by
-  norm_num [run,DirectedDotProduct.run,DirectedDotProduct.loop,add,mul,addCall,mulCall,
+  norm_num [run,DirectedDotProduct.run,DirectedDotProduct.loop,DirectedDotProductProgram.loop,add,mul,addCall,mulCall,
     assemble,HardwareMultiplication.assembleFour,W,X,B]
 
 theorem program_encloses {x : Fin 2 → ℝ} (hx : IntervalDotProduct.InBox features x) :
@@ -86,7 +86,7 @@ def failBias (A B : Bounds ℚ) : Option (Bounds ℚ) :=
   if B.lo = 1/2 then none else add A B
 
 theorem unavailable_bias : run failBias mul 0 W X B = none := by
-  norm_num [run,DirectedDotProduct.run,DirectedDotProduct.loop,failBias,add,mul,addCall,mulCall,
+  norm_num [run,DirectedDotProduct.run,DirectedDotProduct.loop,DirectedDotProductProgram.loop,failBias,add,mul,addCall,mulCall,
     assemble,HardwareMultiplication.assembleFour,W,X,B]
 
 theorem empty_still_adds_bias (I J : Fin 0 → Bounds ℚ) :

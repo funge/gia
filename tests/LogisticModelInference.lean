@@ -87,7 +87,7 @@ def X : Fin 1 → Bounds ℚ := fun _ => ⟨1,2⟩
 def B : Bounds ℚ := ⟨0,0⟩
 
 theorem program_result : LinearModelInference.run add mul 0 W X B = some ⟨1,2⟩ := by
-  norm_num [LinearModelInference.run,DirectedDotProduct.run,DirectedDotProduct.loop,
+  norm_num [LinearModelInference.run,DirectedDotProduct.run,DirectedDotProduct.loop,DirectedDotProductProgram.loop,
     add,mul,addCall,mulCall,assemble,HardwareMultiplication.assembleFour,W,X,B]
 
 theorem program_sigmoid_bounds {x : Fin 1 → ℝ} (hx : IntervalDotProduct.InBox positiveBox x) :

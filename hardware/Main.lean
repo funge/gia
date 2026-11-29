@@ -1,3 +1,4 @@
+import DirectedDotProductProgram
 import HardwareQuotientProgram
 import HardwareEvaluatorProgram
 import HardwareAffineProductProgram
@@ -811,6 +812,83 @@ def checkExisting : IO Unit := do
   unless (← roundingRestored) do throw (IO.userError "environment restoration failed")
   IO.println "PASS environment restoration"
 
-def main : IO Unit := do
-  QuotientNative.check
-  checkExisting
+namespace DotNative
+open GeneralizedIntervalArithmetic
+
+/-- Native endpoint validation; conditional soundness still requires decoded
+input witnesses. No native Float/Word correspondence is asserted in Lean. -/
+def valid (a : Bounds Float) : Bool :=
+  a.lo.isFinite && a.hi.isFinite && decide (a.lo ≤ a.hi)
+
+def dot (I J : Fin n → Bounds Float) : IO (Option (Bounds Float)) :=
+  DirectedDotProductProgram.run add
+    (fun a b => if valid a && valid b then multiply a b else pure none) 0.0 I J
+
+@[extern "gia_dot_environment_begin"]
+def environmentBegin (_mode : UInt32) : IO Bool :=
+  throw (IO.userError "dot environment harness not linked")
+@[extern "gia_dot_environment_end"]
+def environmentEnd : IO Bool := throw (IO.userError "dot environment harness not linked")
+
+@[extern "gia_dot_denormal_changed"]
+def denormalChanged : IO Bool := throw (IO.userError "dot environment harness not linked")
+
+/-- Same public dot traversal with traced interval operations for qualification.
+The trace counts interval multiply/add requests, not individual rounded instructions. -/
+def traced (I J : Fin n → Bounds Float) : IO (Option (Bounds Float) × String) := do
+  let trace ← IO.mkRef ""
+  let a := fun x y => do
+    trace.modify (· ++ "A")
+    add x y
+  let m := fun x y => do
+    trace.modify (· ++ "M")
+    if valid x && valid y then multiply x y else pure none
+  let result ← DirectedDotProductProgram.run a m 0.0 I J
+  return (result, ← trace.get)
+
+def parseWord (s : String) : IO Float := do
+  let some w := s.toNat? | throw (IO.userError "expected raw word")
+  unless w < 2^64 do throw (IO.userError "oversized raw word")
+  return Float.ofBits (UInt64.ofNat w)
+
+/-- Line protocol: caller mode followed by groups of four raw endpoint words.
+Length is inferred from complete groups; mismatches are rejected before execution. -/
+def serve : IO Unit := do
+  let input ← IO.getStdin
+  let output ← IO.getStdout
+  repeat
+    let line ← input.getLine
+    if line.isEmpty then break
+    let fields := (line.trim.splitOn " ").filter (· != "")
+    let mode :: words := fields | throw (IO.userError "missing caller mode")
+    let some mode := mode.toNat? | throw (IO.userError "invalid caller mode")
+    unless mode < 4 && words.length % 4 == 0 do throw (IO.userError "invalid dot request")
+    let mut pairs : Array (Bounds Float × Bounds Float) := #[]
+    let mut rest := words
+    while !rest.isEmpty do
+      let a :: b :: c :: d :: tail := rest | throw (IO.userError "incomplete endpoints")
+      pairs := pairs.push (⟨← parseWord a, ← parseWord b⟩, ⟨← parseWord c, ← parseWord d⟩)
+      rest := tail
+    unless (← environmentBegin (UInt32.ofNat mode)) do throw (IO.userError "cannot set caller environment")
+    let (result,trace) ← traced (fun i : Fin pairs.size => (pairs[i]).1)
+      (fun i : Fin pairs.size => (pairs[i]).2)
+    let restored ← environmentEnd
+    let denormal ← denormalChanged
+    unless restored do throw (IO.userError "dot caller environment changed")
+    -- Exercise the uninstrumented entry point too, with identical input words.
+    let plain ← dot (fun i : Fin pairs.size => (pairs[i]).1) (fun i : Fin pairs.size => (pairs[i]).2)
+    unless result.map (fun b => (b.lo.toBits,b.hi.toBits)) ==
+        plain.map (fun b => (b.lo.toBits,b.hi.toBits)) do
+      throw (IO.userError "traced dot disagrees with entry point")
+    let rendered := match result with
+      | none => "none"
+      | some b => s!"{b.lo.toBits}:{b.hi.toBits}"
+    output.putStrLn s!"DOT {rendered} {if trace.isEmpty then "empty" else trace} restored {if denormal then "denormal" else "clean"}"
+
+end DotNative
+
+def main (args : List String) : IO Unit := do
+  if args == ["--dot"] then DotNative.serve
+  else
+    QuotientNative.check
+    checkExisting

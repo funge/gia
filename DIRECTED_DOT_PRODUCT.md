@@ -89,3 +89,5 @@ No native dot-product execution or performance measurement is claimed. The
 next implementation milestone would supply and qualify an actual adapter
 route while keeping its execution order, failure behavior and trust limits
 explicit. No fitting or training work is included here.
+
+The [native binary64 dot product](NATIVE_DOT_PRODUCT.md) uses the shared fixed-order traversal with the existing directed adapters.

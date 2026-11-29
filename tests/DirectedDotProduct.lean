@@ -31,7 +31,7 @@ def weights : Fin 2 → Bounds ℚ := ![⟨2,2⟩,⟨-1,-1⟩]
 def features : Fin 2 → Bounds ℚ := ![⟨3,3⟩,⟨4,4⟩]
 
 theorem exact_api : primitiveRun exactAdd exactMul min max 0 weights features = some ⟨2,2⟩ := by
-  norm_num [primitiveRun,run,loop,weights,features,exactAdd,exactMul,assemble,
+  norm_num [primitiveRun,run,loop,DirectedDotProductProgram.loop,weights,features,exactAdd,exactMul,assemble,
     HardwareMultiplication.assembleFour]
 
 theorem exact_api_encloses : Contains decode (⟨2,2⟩ : Bounds ℚ)
@@ -43,7 +43,7 @@ theorem exact_api_encloses : Contains decode (⟨2,2⟩ : Bounds ℚ)
 
 /-- Uncertainty accumulates despite degenerate inputs: the exact answer is 2. -/
 theorem loose_api : primitiveRun looseAdd looseMul min max 0 weights features = some ⟨-2,6⟩ := by
-  norm_num [primitiveRun,run,loop,weights,features,looseAdd,looseMul,assemble,
+  norm_num [primitiveRun,run,loop,DirectedDotProductProgram.loop,weights,features,looseAdd,looseMul,assemble,
     HardwareMultiplication.assembleFour]
 
 theorem loose_api_encloses : Contains decode (⟨-2,6⟩ : Bounds ℚ)
@@ -56,12 +56,12 @@ theorem loose_api_encloses : Contains decode (⟨-2,6⟩ : Bounds ℚ)
 def secondFails (a b : ℚ) : Option (ℚ × ℚ) := if a = -1 then none else exactMul a b
 
 theorem later_failure_unknown : primitiveRun exactAdd secondFails min max 0 weights features = none := by
-  norm_num [primitiveRun,run,loop,weights,features,secondFails,exactAdd,exactMul,
+  norm_num [primitiveRun,run,loop,DirectedDotProductProgram.loop,weights,features,secondFails,exactAdd,exactMul,
     assemble,HardwareMultiplication.assembleFour]
 
 theorem add_failure_unknown :
     primitiveRun (fun _ _ : ℚ => none) exactMul min max 0 weights features = none := by
-  norm_num [primitiveRun,run,loop,weights,features,exactMul,assemble,HardwareMultiplication.assembleFour]
+  norm_num [primitiveRun,run,loop,DirectedDotProductProgram.loop,weights,features,exactMul,assemble,HardwareMultiplication.assembleFour]
 
 /-- Failure does not imply the real expression has no value. -/
 theorem failed_but_defined :
