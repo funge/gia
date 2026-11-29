@@ -90,6 +90,7 @@ def cases():
     c = [('empty', []), ('one', [p(one,one)]),
          ('order_a', [p(one,one),p(eps,one),p(neg|one,one)]),
          ('order_b', [p(one,one),p(neg|one,one),p(eps,one)]),
+         ('separate_not_fused', [p(SIGN|0x3ff0000000000002,one),p(0x3ff0000000000001,0x3ff0000000000001)]),
          ('half_subnormal', [p(tiny,half)]), ('negative_half_subnormal', [p(neg|tiny,half)]),
          ('product_overflow', [p(MAX,0x4000000000000000),p(one,one)]),
          ('intermediate_overflow', [p(MAX,one),p(MAX,one),p(neg|MAX,one)]),
@@ -160,12 +161,18 @@ def check(exe):
         seen[mode,name] = got,trace
     assert seen[0,'order_a'] != seen[0,'order_b']
     assert seen[0,'half_subnormal'][0] == (0,1)
+    separate = seen[0,'separate_not_fused'][0]
+    exact_fused = Q(1,2**104)
+    assert decode(separate[0]) == 0 and separate[1] == 0x3cb0000000000000
+    assert tuple(map(decode,separate)) != (exact_fused,exact_fused)
+    assert rounded_pair(exact_fused)[0] == rounded_pair(exact_fused)[1]
     assert seen[0,'product_overflow'] == (None,'M')
     assert seen[0,'intermediate_overflow'] == (None,'MAMA')
     assert seen[0,'late_product_failure'] == (None,'MAM')
     print(f'PASS dot: {len(requests)} compiled traversals ({len(cs)} cases x 4 caller modes), '
           f'{successes} bounds, {failures} unknown; exact raw-bit oracle, image enclosure, traces, environment')
     print(f'DOT x86 denormal-operand status differences recorded: {denormal_changes}; not a full-status preservation claim')
+    print(f'DOT separate-vs-fused: decoded [0,2^-52], exact/fused singleton 2^-104; upper word {separate[1]:#x}')
     print(f'DOT order controls: {seen[0,"order_a"]} versus {seen[0,"order_b"]}')
 
 if __name__ == '__main__':

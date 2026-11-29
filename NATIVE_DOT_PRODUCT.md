@@ -51,6 +51,12 @@ of the exact independent-box image. It does not use host float arithmetic or lib
 to compute the reference results. This rational work is test-only, not in the
 compiled dot-product path.
 
+A separate-versus-fused control uses point vectors
+a = [−(1 + 2^-51), 1 + 2^-52], b = [1, 1 + 2^-52]. The exact dot is 2^-104;
+the required separate multiply/add enclosure is [0,2^-52], whereas a fused last
+step could return the exact singleton. The check compares decoded lower zero and
+the exact upper word, without promoting a zero-sign policy into the proof contract.
+
 Cases include empty input, fixed/uncertain inputs, signed zeros, normal/subnormal
 boundaries, half the least subnormal, product and intermediate overflow, nonfinite
 endpoints, reversed intervals and reversed subnormal endpoints. The order control
@@ -76,8 +82,8 @@ certify the other.
 
 ## Initial Linux qualification
 
-The compiled entry point passed 290 cases in each of four caller modes: 1,160
-traced executions plus 1,160 uninstrumented repeats, with 948 available bounds and
+The compiled entry point passed 291 cases in each of four caller modes: 1,164
+traced executions plus 1,164 uninstrumented repeats, with 952 available bounds and
 212 unknown results per set. Raw words, availability, traces and exact-image
 containment matched the independent oracle. The cancellation orders produced
 [-0,2^-52] and [2^-53,2^-53], respectively. The test separately recorded 732 x86
