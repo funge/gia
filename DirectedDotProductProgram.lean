@@ -16,6 +16,7 @@ def loop {A F : Type} {m : Type → Type} [Monad m]
     let some s ← add acc p | return none
     loop add mul s (fun i : Fin n => I i.succ) (fun i => J i.succ)
 
+@[nospecialize]
 def run {A F : Type} {m : Type → Type} [Monad m]
     (add : Bounds F → Bounds F → m (Option (Bounds F)))
     (mul : A → A → m (Option (Bounds F))) (zero : F)
