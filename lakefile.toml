@@ -615,3 +615,6 @@ name = "ReluNetworkInference"
 
 [[lean_lib]]
 name = "BinaryFormatReuse"
+
+[[lean_lib]]
+name = "DirectedDotProductProgram"
