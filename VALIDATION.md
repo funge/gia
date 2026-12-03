@@ -4434,3 +4434,11 @@ remain identical to the full-gate candidate.
   construction closes all-real coverage and rational extraction, not uniqueness
   of redundant syntax or the unspecified interval Euclidean algorithm.
 - A verified local Git bundle preserves the committed checkpoint and ancestry.
+
+## Mixed-precision dot product
+
+`./hardware/check_mixed.sh` qualifies the compiled Lean entry point separately from
+the existing binary64 gate. See [scope and oracle](MIXED_DOT_PRODUCT.md).
+The kernel fixture is [MixedDotProduct](tests/MixedDotProduct.lean); its conditional
+proof and the shared heterogeneous traversal are covered by the standard gate.
+Native binary32 conformance remains an explicit, unproved adapter obligation.

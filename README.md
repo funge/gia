@@ -930,3 +930,7 @@ exact finite/infinite recovery and terminating rational extraction. It does not
 identify that construction with the unspecified interval Euclidean algorithm.
 
 Finite-format reuse and mixed-precision proof boundaries: [shared binary formats](BINARY_FORMAT_REUSE.md).
+
+The local [mixed-precision dot-product path](MIXED_DOT_PRODUCT.md) combines exact
+binary16 products with conditional directed binary32 accumulation, with a separate
+compiled qualification gate and no change to the binary64 defaults.
