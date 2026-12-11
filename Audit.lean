@@ -1,3 +1,4 @@
+import DirectedRelu
 import BinaryFormatReuse
 import ReluNetworkInference
 import LogisticModelInference
@@ -2224,4 +2225,8 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.BinaryFormatReuse.binary32_has_binary64_word
 #audit_axioms GeneralizedIntervalArithmetic.BinaryFormatReuse.positive_minimum
 #audit_axioms GeneralizedIntervalArithmetic.DirectedDotProduct.program_encloses
+#audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.affine_id
+#audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.collect_sound
+#audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.relu_select_sound
+#audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.run_encloses
 #audit_namespace GeneralizedIntervalArithmetic

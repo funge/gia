@@ -618,3 +618,9 @@ name = "BinaryFormatReuse"
 
 [[lean_lib]]
 name = "DirectedDotProductProgram"
+
+[[lean_lib]]
+name = "DirectedReluProgram"
+
+[[lean_lib]]
+name = "DirectedRelu"

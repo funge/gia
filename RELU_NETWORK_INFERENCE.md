@@ -76,3 +76,6 @@ could preserve selected activation relations to improve precision, or connect a
 separately justified directed backend. Neither is required by this theorem;
 native inference, training, and general network-range optimization remain outside
 this milestone.
+
+The [directed binary64 forward enclosure](BINARY64_RELU_FORWARD.md) composes
+this reference model with the existing native dot-product arithmetic.
