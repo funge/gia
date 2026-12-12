@@ -1,3 +1,4 @@
+import DirectedReluProgram
 import DirectedDotProductProgram
 import HardwareQuotientProgram
 import HardwareEvaluatorProgram
@@ -887,8 +888,62 @@ def serve : IO Unit := do
 
 end DotNative
 
+namespace ReluNative
+open GeneralizedIntervalArithmetic
+
+/-- Fixed binary64 parameters and an input box. Nonfinite data, reversed inputs,
+and any uncertain arithmetic operation return none. -/
+def forward {n h : Nat}
+    (W : Fin h → Fin n → Float) (b V : Fin h → Float)
+    (c : Float) (X : Fin n → Bounds Float) : IO (Option (Bounds Float)) := do
+  unless c.isFinite do return none
+  for i in List.finRange n do
+    unless DotNative.valid (X i) do return none
+  for j in List.finRange h do
+    unless (b j).isFinite && (V j).isFinite do return none
+    for i in List.finRange n do
+      unless (W j i).isFinite do return none
+  let point := fun (w : Float) => (⟨w,w⟩ : Bounds Float)
+  DirectedReluProgram.run add multiply chooseMax 0.0
+    (fun j i => point (W j i)) (fun j => point (b j)) (fun j => point (V j))
+    (point c) X
+
+/-- Qualification protocol; dimension limits apply only to this test client. -/
+def serve : IO Unit := do
+  let input ← IO.getStdin
+  let output ← IO.getStdout
+  repeat
+    let line ← input.getLine
+    if line.isEmpty then break
+    let mode :: ns :: hs :: words := (line.trim.splitOn " ").filter (· != "") |
+      throw (IO.userError "missing network header")
+    let some mode := mode.toNat? | throw (IO.userError "invalid caller mode")
+    let some n := ns.toNat? | throw (IO.userError "invalid input count")
+    let some h := hs.toNat? | throw (IO.userError "invalid hidden count")
+    unless mode < 4 && n ≤ 64 && h ≤ 64 && words.length == 2*n + n*h + 2*h + 1 do
+      throw (IO.userError "invalid network request")
+    let a := (← words.mapM DotNative.parseWord).toArray
+    let withInput := 2*n
+    let withRows := withInput + n*h
+    unless (← DotNative.environmentBegin (UInt32.ofNat mode)) do
+      throw (IO.userError "cannot set caller environment")
+    let result ← forward (n := n) (h := h)
+      (fun j i => a[withInput + j.val*n + i.val]!)
+      (fun j => a[withRows+j.val]!) (fun j => a[withRows+h+j.val]!)
+      a[withRows+2*h]! (fun i => ⟨a[2*i.val]!, a[2*i.val+1]!⟩)
+    unless (← DotNative.environmentEnd) do
+      throw (IO.userError "forward pass changed caller environment")
+    let denormal ← DotNative.denormalChanged
+    let rendered := match result with
+      | none => "none"
+      | some b => s!"{b.lo.toBits}:{b.hi.toBits}"
+    output.putStrLn s!"RELU {rendered} restored {if denormal then "denormal" else "clean"}"
+
+end ReluNative
+
 def main (args : List String) : IO Unit := do
   if args == ["--dot"] then DotNative.serve
+  else if args == ["--relu"] then ReluNative.serve
   else
     QuotientNative.check
     checkExisting

@@ -624,3 +624,9 @@ name = "MixedDotProductProgram"
 
 [[lean_lib]]
 name = "MixedDotProduct"
+
+[[lean_lib]]
+name = "DirectedReluProgram"
+
+[[lean_lib]]
+name = "DirectedRelu"
