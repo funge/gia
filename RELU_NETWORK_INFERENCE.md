@@ -79,3 +79,32 @@ this milestone.
 
 The [directed binary64 forward enclosure](BINARY64_RELU_FORWARD.md) composes
 this reference model with the existing native dot-product arithmetic.
+
+## Exact backpropagation for one example
+
+[ReluBackprop.lean](ReluBackprop.lean) varies the four parameter blocks
+`(W, b, v, c)` over the reals. `predict_of_rat` identifies its prediction with
+the fixed rational model above. For fixed input `x` and target `t`, write
+`zⱼ = Wⱼ · x + bⱼ`, `aⱼ = ReLU(zⱼ)`, `gⱼ = 1` when `zⱼ > 0` and `0` otherwise,
+and `e = prediction(x) - t`.
+
+If every exact `zⱼ ≠ 0`, `hasFDerivAt_loss` proves that the total Fréchet
+derivative of `e² / 2` pairs a simultaneous perturbation of the parameters
+with these coefficients, summing over every coordinate.
+
+| Block | Coefficient |
+| --- | --- |
+| Wⱼᵢ | e vⱼ gⱼ xᵢ |
+| bⱼ | e vⱼ gⱼ |
+| vⱼ | e aⱼ |
+| c | e |
+
+Continuity keeps each preactivation on its strict side of zero locally.
+The theorem makes no derivative claim at zero and uses no rounding premise.
+The [fixture](tests/ReluBackprop.lean) checks both signs, the prediction,
+all four blocks and the derivative on an arbitrary perturbation.
+
+```sh
+lake build ReluBackprop
+lake env lean tests/ReluBackprop.lean
+```

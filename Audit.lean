@@ -2,6 +2,7 @@ import MixedDotProduct
 import DirectedRelu
 import BinaryFormatReuse
 import ReluNetworkInference
+import ReluBackprop
 import LogisticModelInference
 import LinearModelInference
 import DirectedDotProduct
@@ -2217,6 +2218,8 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.ReluNetworkInference.hidden_sound
 #audit_axioms GeneralizedIntervalArithmetic.ReluNetworkInference.sound
 #audit_axioms GeneralizedIntervalArithmetic.ReluNetworkInference.extrema_of_joint_reachability
+#audit_axioms GeneralizedIntervalArithmetic.ReluBackprop.predict_of_rat
+#audit_axioms GeneralizedIntervalArithmetic.ReluBackprop.hasFDerivAt_loss
 #audit_axioms GeneralizedIntervalArithmetic.BinaryFormatReuse.include_format
 #audit_axioms GeneralizedIntervalArithmetic.BinaryFormatReuse.scale_presentation
 #audit_axioms GeneralizedIntervalArithmetic.BinaryFormatReuse.product_format

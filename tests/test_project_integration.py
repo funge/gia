@@ -15,6 +15,7 @@ SEMANTIC_FIXTURES = {
     "DirectedRelu.lean": "GeneralizedIntervalArithmetic.DirectedReluChecks",
     "DirectedDotProductProgram.lean": "GeneralizedIntervalArithmetic.DirectedDotProductProgramChecks",
     "BinaryFormatReuse.lean": "GeneralizedIntervalArithmetic.BinaryFormatReuseChecks",
+    "ReluBackprop.lean": "GeneralizedIntervalArithmetic.ReluBackpropChecks",
     "ReluNetworkInference.lean": "GeneralizedIntervalArithmetic.ReluNetworkInferenceChecks",
     "LogisticModelInference.lean": "GeneralizedIntervalArithmetic.LogisticModelInferenceChecks",
     "LinearModelInference.lean": "GeneralizedIntervalArithmetic.LinearModelInferenceChecks",
