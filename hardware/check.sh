@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-lake build DirectedReluProgram:static DirectedDotProductProgram:static HardwareQuotientProgram:static HardwareEvaluatorProgram:static HardwareAffineProductProgram:static HardwareAffineProgram:static TrigHalvingProgram:static SplitReductionProgram:static DyadicReductionProgram:static HardwareAddition HardwareSubtraction HardwareMultiplication HardwareDivision HardwareSquareRoot SineProgram:static SineReductionProgram:static CosineProgram:static QuadrantProgram:static HardwareBounds:static
+lake build DirectedBackpropProgram:static DirectedReluProgram:static DirectedDotProductProgram:static HardwareQuotientProgram:static HardwareEvaluatorProgram:static HardwareAffineProductProgram:static HardwareAffineProgram:static TrigHalvingProgram:static SplitReductionProgram:static DyadicReductionProgram:static HardwareAddition HardwareSubtraction HardwareMultiplication HardwareDivision HardwareSquareRoot SineProgram:static SineReductionProgram:static CosineProgram:static QuadrantProgram:static HardwareBounds:static
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 lake env lean -c "$out/Main.c" hardware/Main.lean
 bash hardware/build_core.sh "$out"
 "${CC:-cc}" -O2 -frounding-math -fno-fast-math -ffp-contract=off -fno-math-errno \
   -I "$(lean --print-prefix)/include" -c hardware/adapter.c -o "$out/adapter.o"
-leanc "$out/Main.c" .lake/build/lib/libDirectedReluProgram.a .lake/build/lib/libDirectedDotProductProgram.a "$out/adapter.o" "$out/directed_core.o" .lake/build/lib/libHardwareQuotientProgram.a .lake/build/lib/libHardwareEvaluatorProgram.a .lake/build/lib/libHardwareAffineProductProgram.a .lake/build/lib/libHardwareAffineProgram.a .lake/build/lib/libHardwareBounds.a .lake/build/lib/libSineProgram.a .lake/build/lib/libSineReductionProgram.a .lake/build/lib/libCosineProgram.a .lake/build/lib/libQuadrantProgram.a .lake/build/lib/libDyadicReductionProgram.a .lake/build/lib/libSplitReductionProgram.a .lake/build/lib/libTrigHalvingProgram.a \
+leanc "$out/Main.c" .lake/build/lib/libDirectedBackpropProgram.a .lake/build/lib/libDirectedReluProgram.a .lake/build/lib/libDirectedDotProductProgram.a "$out/adapter.o" "$out/directed_core.o" .lake/build/lib/libHardwareQuotientProgram.a .lake/build/lib/libHardwareEvaluatorProgram.a .lake/build/lib/libHardwareAffineProductProgram.a .lake/build/lib/libHardwareAffineProgram.a .lake/build/lib/libHardwareBounds.a .lake/build/lib/libSineProgram.a .lake/build/lib/libSineReductionProgram.a .lake/build/lib/libCosineProgram.a .lake/build/lib/libQuadrantProgram.a .lake/build/lib/libDyadicReductionProgram.a .lake/build/lib/libSplitReductionProgram.a .lake/build/lib/libTrigHalvingProgram.a \
   -lm -o "$out/hardware-add"
 "$out/hardware-add" | tee "$out/native-output.txt"
 python3 hardware/check_sine.py "$out/native-output.txt"
@@ -26,3 +26,4 @@ python3 hardware/check_quotient.py "$out/native-output.txt"
 python3 hardware/check_dot.py "$out/hardware-add"
 
 python3 hardware/check_relu.py "$out/hardware-add"
+python3 hardware/check_backprop.py "$out/hardware-add"

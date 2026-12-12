@@ -28,3 +28,6 @@ reporting of any nonstandard denormal-operand sticky flag.
 Run `./check.sh` and `./hardware/check.sh` using the pinned Lean toolchain.
 This is a forward enclosure, not a proof of bit-for-bit agreement with a
 different inference implementation. Backpropagation is not part of this slice.
+
+The [backpropagation follow-up](BINARY64_RELU_BACKPROP.md) reuses the stored
+preactivation bounds while preserving the forward-only entry point.
