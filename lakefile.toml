@@ -614,6 +614,9 @@ name = "LogisticModelInference"
 name = "ReluNetworkInference"
 
 [[lean_lib]]
+name = "ReluBackprop"
+
+[[lean_lib]]
 name = "BinaryFormatReuse"
 
 [[lean_lib]]
