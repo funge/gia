@@ -10,20 +10,44 @@ variable {F : Type} {decode : F → Option ℝ} {n h : Nat}
     {add mul sub : Bounds F → Bounds F → Option (Bounds F)}
     {mx : F → F → F} {lt : F → F → Bool} {zero : F}
 
+/-- An absent certificate makes no assertion. Both signs are strict. -/
+def SignSound (z : ℝ) : Option Bool → Prop
+  | some true => 0 < z
+  | some false => z < 0
+  | none => True
+
+theorem resolve_sound (hl : HardwareDivision.CompareSound decode lt)
+    (hz : decode zero = some 0) {P : Bounds F} {z : ℝ}
+    (hp : Contains decode P z) {recover : Unit → Option Bool}
+    (hs : SignSound z (recover ())) :
+    SignSound z (resolve lt zero P recover) := by
+  obtain ⟨l, u, hlow, hupp, hle, hue⟩ := hp
+  unfold resolve
+  split
+  · rename_i hpos
+    exact ((hl _ _ _ _ hz hlow).mp hpos).trans_le hle
+  split
+  · rename_i hneg
+    exact hue.trans_lt ((hl _ _ _ _ hupp hz).mp hneg)
+  exact hs
+
 theorem row_encloses (hm : OpSound decode mul (· * ·))
     (hl : HardwareDivision.CompareSound decode lt) (hz : decode zero = some 0)
     {X : Fin n → Bounds F} {x : Fin n → ℝ} {E V P : Bounds F} {e v z : ℝ}
     {R : Row F n} (hx : ∀ i, Contains decode (X i) (x i))
     (he : Contains decode E e) (hv : Contains decode V v) (hp : Contains decode P z)
-    (hr : backwardRow (m := Id) mul lt zero X E V P = some R) :
+    {recover : Unit → Option Bool}
+    (hr : backwardRow (m := Id) mul lt zero X E V P recover = some R)
+    (hrec : SignSound z (recover ()) := by trivial) :
     z ≠ 0 ∧ (∀ i, Contains decode (R.dw i) (e * v * mask z * x i)) ∧
       Contains decode R.db (e * v * mask z) ∧
       Contains decode R.dv (e * ReluNetworkInference.relu z) := by
-  obtain ⟨l, u, hlow, hupp, hle, hue⟩ := hp
+  have hsign := resolve_sound hl hz hp (recover := recover) hrec
   simp only [backwardRow, Bind.bind, Pure.pure] at hr
-  split at hr
+  split at hr <;> try contradiction
   · rename_i hpos
-    have pos := ((hl _ _ _ _ hz hlow).mp hpos).trans_le hle
+    rw [hpos] at hsign
+    have pos : 0 < z := hsign
     split at hr <;> try contradiction
     rename_i db hdb
     split at hr <;> try contradiction
@@ -34,10 +58,10 @@ theorem row_encloses (hm : OpSound decode mul (· * ·))
     simp only [mask, if_pos pos, mul_one, ReluNetworkInference.relu, max_eq_right pos.le]
     have hb := hm _ _ _ _ _ hdb he hv
     exact ⟨pos.ne', fun i => hm _ _ _ _ _ (DirectedRelu.collect_sound hdw i) hb (hx i),
-      hb, hm _ _ _ _ _ hdv he ⟨l, u, hlow, hupp, hle, hue⟩⟩
-  · split at hr <;> try contradiction
-    rename_i hneg
-    have neg := hue.trans_lt ((hl _ _ _ _ hupp hz).mp hneg)
+      hb, hm _ _ _ _ _ hdv he hp⟩
+  · rename_i hneg
+    rw [hneg] at hsign
+    have neg : z < 0 := hsign
     cases Option.some.inj hr
     have h0 : Contains decode ⟨zero, zero⟩ 0 := ⟨0, 0, hz, hz, le_rfl, le_rfl⟩
     simp only [mask, if_neg (not_lt_of_ge neg.le), mul_zero, zero_mul,
@@ -57,7 +81,9 @@ theorem run_encloses (ha : OpSound decode add (· + ·)) (hm : OpSound decode mu
     (hv : ∀ j, Contains decode (V j) (p.2.2.1 j))
     (hc : Contains decode C p.2.2.2) (hx : ∀ i, Contains decode (X i) (x i))
     (ht : Contains decode T t)
-    (hr : run (m := Id) add mul sub mx lt zero W B V C X T = some (R, D)) :
+    {recover : Fin h → Option Bool}
+    (hr : run (m := Id) add mul sub mx lt zero W B V C X T recover = some (R, D))
+    (hrec : ∀ j, SignSound (preactivation p x j) (recover j) := by intro; trivial) :
     let g := gradient p x t
     HasFDerivAt (loss x t) (pairing g) p ∧
       (∀ j i, Contains decode ((R j).dw i) (g.1 j i)) ∧
@@ -75,7 +101,7 @@ theorem run_encloses (ha : OpSound decode add (· + ·)) (hm : OpSound decode mu
   rename_i rows hrw
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hr)
   have hrow := fun j => row_encloses hm hl hz hx herr (hv j) (hp j)
-    (DirectedRelu.collect_sound hrw j)
+    (DirectedRelu.collect_sound hrw j) (hrec j)
   exact ⟨hasFDerivAt_loss p x t (fun j => (hrow j).1), fun j => (hrow j).2.1,
     fun j => (hrow j).2.2.1, fun j => (hrow j).2.2.2, herr⟩
 

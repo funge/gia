@@ -1,13 +1,8 @@
+import Binary64Units
 import SplitPi
 
 namespace GeneralizedIntervalArithmetic.Binary64
 
-/-- An unsigned raw-word input; `decode` rejects values outside 64 bits.
-Using Nat avoids implicit modular wrapping of out-of-range literals. -/
-abbrev Word := Nat
-
-def exponent (w : Word) : Nat := w / 2^52 % 2048
-def fraction (w : Word) : Nat := w % 2^52
 def sign (w : Word) : ℚ := if w < 2^63 then 1 else -1
 
 /-- Finite IEEE binary64 value as an exact rational. Both zeros map to zero;

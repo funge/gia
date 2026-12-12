@@ -6,9 +6,6 @@ open FiniteFormat FormatDigits
 /-- Repaired magnitude-digit parameters, not the literal source coefficient format. -/
 def format : Format := ⟨2,53,-1022,1023,by decide,by decide,by decide⟩
 
-def significand (w : Binary64.Word) : ℕ :=
-  if Binary64.exponent w = 0 then Binary64.fraction w else 2^52 + Binary64.fraction w
-
 def exponent (w : Binary64.Word) : ℤ :=
   if Binary64.exponent w = 0 then -1022 else (Binary64.exponent w : ℤ) - 1023
 
