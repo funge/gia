@@ -1,3 +1,4 @@
+import MixedDotProduct
 import DirectedRelu
 import BinaryFormatReuse
 import ReluNetworkInference
@@ -2230,3 +2231,12 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.relu_select_sound
 #audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.run_encloses
 #audit_namespace GeneralizedIntervalArithmetic
+
+#audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.loop_encloses
+#audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.run_encloses
+#audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.binary16_products
+#audit_namespace GeneralizedIntervalArithmetic.MixedDotProduct
+#audit_namespace GeneralizedIntervalArithmetic.MixedDotProductProgram
+
+#audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.addBounds_sound
+#audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.paired_run_encloses
