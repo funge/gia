@@ -1,4 +1,5 @@
 import MixedDotProduct
+import DirectedBackprop
 import DirectedRelu
 import BinaryFormatReuse
 import ReluNetworkInference
@@ -2233,6 +2234,9 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.collect_sound
 #audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.relu_select_sound
 #audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.run_encloses
+#audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.forward_encloses
+#audit_axioms GeneralizedIntervalArithmetic.DirectedBackprop.row_encloses
+#audit_axioms GeneralizedIntervalArithmetic.DirectedBackprop.run_encloses
 #audit_namespace GeneralizedIntervalArithmetic
 
 #audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.loop_encloses

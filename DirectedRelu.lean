@@ -39,6 +39,38 @@ theorem affine_id {F : Type} (add mul : Bounds F → Bounds F → Option (Bounds
   unfold DirectedReluProgram.affine LinearModelInference.run DirectedDotProduct.run DirectedDotProduct.loop DirectedDotProductProgram.run
   cases DirectedDotProductProgram.loop (m := Id) add mul ⟨zero,zero⟩ W X <;> rfl
 
+/-- The stored bounds contain every exact preactivation and the output. -/
+theorem forward_encloses {F : Type} {decode : F → Option ℝ}
+    {add mul : Bounds F → Bounds F → Option (Bounds F)} {mx : F → F → F}
+    (ha : OpSound decode add (· + ·)) (hm : OpSound decode mul (· * ·))
+    (hs : HardwareMultiplication.SelectSound decode mx max)
+    {zero : F} (hz : decode zero = some 0) {n h : Nat}
+    {W : Fin h → Fin n → Bounds F} {B V : Fin h → Bounds F}
+    {P : Fin h → Bounds F} {C O : Bounds F} {X : Fin n → Bounds F}
+    (w : Fin h → Fin n → ℝ) (b v : Fin h → ℝ) (c : ℝ) (x : Fin n → ℝ)
+    (hw : ∀ j i, Contains decode (W j i) (w j i))
+    (hb : ∀ j, Contains decode (B j) (b j))
+    (hv : ∀ j, Contains decode (V j) (v j))
+    (hc : Contains decode C c) (hx : ∀ i, Contains decode (X i) (x i))
+    (hr : DirectedReluProgram.forward (m := Id) add mul mx zero W B V C X = some (P, O)) :
+    (∀ j, Contains decode (P j) (LinearModelInference.predict (w j) (b j) x)) ∧
+    Contains decode O (LinearModelInference.predict v c (fun j =>
+      ReluNetworkInference.relu (LinearModelInference.predict (w j) (b j) x))) := by
+  simp only [DirectedReluProgram.forward, Bind.bind, Pure.pure] at hr
+  split at hr <;> try contradiction
+  rename_i Z hzrows
+  split at hr <;> try contradiction
+  rename_i Y hy
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hr)
+  have rows : ∀ j, Contains decode (Z j) (LinearModelInference.predict (w j) (b j) x) := by
+    intro j
+    have hj := collect_sound hzrows j
+    rw [affine_id] at hj
+    exact LinearModelInference.run_encloses ha hm hz (hw j) hx (hb j) hj
+  rw [affine_id] at hy
+  exact ⟨rows, LinearModelInference.run_encloses ha hm hz hv
+    (fun j => relu_select_sound hs hz (rows j)) hc hy⟩
+
 /-- A successful observed directed pass encloses the exact-real fixed network
 for every admitted input. This theorem does not verify the native externs. -/
 theorem run_encloses {F : Type} {decode : F → Option ℝ}
@@ -55,30 +87,11 @@ theorem run_encloses {F : Type} {decode : F → Option ℝ}
     (hc : Contains decode C (c : ℝ)) (hx : ∀ i, Contains decode (X i) (x i))
     (hr : DirectedReluProgram.run (m := Id) add mul mx zero W B V C X = some O) :
     Contains decode O (ReluNetworkInference.predict w b v c x) := by
-  let row : Fin h → Option (Bounds F) := fun j =>
-    match DirectedReluProgram.affine (m := Id) add mul zero (W j) X (B j) with
-    | some p => some ⟨mx zero p.lo, mx zero p.hi⟩
-    | _ => none
   simp only [DirectedReluProgram.run, Bind.bind, Pure.pure] at hr
-  change (match DirectedReluProgram.collect (m := Id) row with
-    | some H => DirectedReluProgram.affine (m := Id) add mul zero V H C
-    | _ => none) = some O at hr
-  cases hh : DirectedReluProgram.collect (m := Id) row with
-  | none => simp [hh] at hr
-  | some H =>
-    have hout : LinearModelInference.run add mul zero V H C = some O := by
-      simpa only [hh, affine_id] using hr
-    apply LinearModelInference.run_encloses ha hm hz hv _ hc hout
-    intro j
-    have hj := collect_sound hh j
-    change row j = some (H j) at hj
-    simp only [row, affine_id] at hj
-    cases hp : LinearModelInference.run add mul zero (W j) X (B j) with
-    | none => simp [hp] at hj
-    | some P =>
-      have he : (⟨mx zero P.lo, mx zero P.hi⟩ : Bounds F) = H j := by
-        exact Option.some.inj (by simpa only [hp] using hj)
-      rw [← he]
-      exact relu_select_sound hs hz (LinearModelInference.run_encloses ha hm hz (hw j) hx (hb j) hp)
+  split at hr <;> try contradiction
+  rename_i P Y hy
+  cases Option.some.inj hr
+  exact (forward_encloses ha hm hs hz (fun j i => w j i) (fun j => b j)
+    (fun j => v j) c x hw hb hv hc hx hy).2
 
 end GeneralizedIntervalArithmetic.DirectedRelu

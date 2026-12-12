@@ -1,3 +1,4 @@
+import DirectedBackpropProgram
 import DirectedReluProgram
 import DirectedDotProductProgram
 import HardwareQuotientProgram
@@ -891,25 +892,42 @@ end DotNative
 namespace ReluNative
 open GeneralizedIntervalArithmetic
 
+private def valid {n h : Nat}
+    (W : Fin h → Fin n → Float) (b V : Fin h → Float)
+    (c : Float) (X : Fin n → Bounds Float) : Bool := Id.run do
+  unless c.isFinite do return false
+  for i in List.finRange n do
+    unless DotNative.valid (X i) do return false
+  for j in List.finRange h do
+    unless (b j).isFinite && (V j).isFinite do return false
+    for i in List.finRange n do
+      unless (W j i).isFinite do return false
+  return true
+
+private def point (w : Float) : Bounds Float := ⟨w,w⟩
+
 /-- Fixed binary64 parameters and an input box. Nonfinite data, reversed inputs,
 and any uncertain arithmetic operation return none. -/
 def forward {n h : Nat}
     (W : Fin h → Fin n → Float) (b V : Fin h → Float)
     (c : Float) (X : Fin n → Bounds Float) : IO (Option (Bounds Float)) := do
-  unless c.isFinite do return none
-  for i in List.finRange n do
-    unless DotNative.valid (X i) do return none
-  for j in List.finRange h do
-    unless (b j).isFinite && (V j).isFinite do return none
-    for i in List.finRange n do
-      unless (W j i).isFinite do return none
-  let point := fun (w : Float) => (⟨w,w⟩ : Bounds Float)
+  unless valid W b V c X do return none
   DirectedReluProgram.run add multiply chooseMax 0.0
     (fun j i => point (W j i)) (fun j => point (b j)) (fun j => point (V j))
     (point c) X
 
+/-- One training example. Each row supplies dW, db and dv, followed by dc. -/
+def backprop {n h : Nat}
+    (W : Fin h → Fin n → Float) (b V : Fin h → Float)
+    (c : Float) (X : Fin n → Bounds Float) (t : Float) :
+    IO (Option ((Fin h → DirectedBackpropProgram.Row Float n) × Bounds Float)) := do
+  unless t.isFinite && valid W b V c X do return none
+  DirectedBackpropProgram.run add multiply subtract chooseMax finiteLt 0.0
+    (fun j i => point (W j i)) (fun j => point (b j)) (fun j => point (V j))
+    (point c) X (point t)
+
 /-- Qualification protocol; dimension limits apply only to this test client. -/
-def serve : IO Unit := do
+def serve (gradients : Bool) : IO Unit := do
   let input ← IO.getStdin
   let output ← IO.getStdout
   repeat
@@ -920,30 +938,41 @@ def serve : IO Unit := do
     let some mode := mode.toNat? | throw (IO.userError "invalid caller mode")
     let some n := ns.toNat? | throw (IO.userError "invalid input count")
     let some h := hs.toNat? | throw (IO.userError "invalid hidden count")
-    unless mode < 4 && n ≤ 64 && h ≤ 64 && words.length == 2*n + n*h + 2*h + 1 do
+    unless mode < 4 && n ≤ 64 && h ≤ 64 && words.length == 2*n + n*h + 2*h + 1 + gradients.toNat do
       throw (IO.userError "invalid network request")
     let a := (← words.mapM DotNative.parseWord).toArray
     let withInput := 2*n
     let withRows := withInput + n*h
     unless (← DotNative.environmentBegin (UInt32.ofNat mode)) do
       throw (IO.userError "cannot set caller environment")
-    let result ← forward (n := n) (h := h)
-      (fun j i => a[withInput + j.val*n + i.val]!)
-      (fun j => a[withRows+j.val]!) (fun j => a[withRows+h+j.val]!)
-      a[withRows+2*h]! (fun i => ⟨a[2*i.val]!, a[2*i.val+1]!⟩)
+    let W := fun (j : Fin h) (i : Fin n) => a[withInput + j.val*n + i.val]!
+    let b := fun (j : Fin h) => a[withRows+j.val]!
+    let v := fun (j : Fin h) => a[withRows+h+j.val]!
+    let c := a[withRows+2*h]!
+    let X := fun (i : Fin n) => (⟨a[2*i.val]!, a[2*i.val+1]!⟩ : Bounds Float)
+    let result ← if gradients then do
+      let g ← backprop W b v c X a[withRows+2*h+1]!
+      pure (g.map fun (r, dc) =>
+        let entries := (List.finRange h).flatMap fun j =>
+          (List.finRange n).map (r j).dw ++ [(r j).db, (r j).dv]
+        entries ++ [dc])
+    else do
+      pure ((← forward W b v c X).map fun o => [o])
     unless (← DotNative.environmentEnd) do
-      throw (IO.userError "forward pass changed caller environment")
+      throw (IO.userError "network pass changed caller environment")
     let denormal ← DotNative.denormalChanged
     let rendered := match result with
       | none => "none"
-      | some b => s!"{b.lo.toBits}:{b.hi.toBits}"
-    output.putStrLn s!"RELU {rendered} restored {if denormal then "denormal" else "clean"}"
+      | some bs => String.intercalate "," (bs.map fun (b : Bounds Float) => s!"{b.lo.toBits}:{b.hi.toBits}")
+    let tag := if gradients then "BACKPROP" else "RELU"
+    output.putStrLn s!"{tag} {rendered} restored {if denormal then "denormal" else "clean"}"
 
 end ReluNative
 
 def main (args : List String) : IO Unit := do
   if args == ["--dot"] then DotNative.serve
-  else if args == ["--relu"] then ReluNative.serve
+  else if args == ["--relu"] then ReluNative.serve false
+  else if args == ["--backprop"] then ReluNative.serve true
   else
     QuotientNative.check
     checkExisting
