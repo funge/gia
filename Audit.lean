@@ -1,3 +1,4 @@
+import MixedDotProduct
 import BinaryFormatReuse
 import ReluNetworkInference
 import LogisticModelInference
@@ -2225,3 +2226,12 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.BinaryFormatReuse.positive_minimum
 #audit_axioms GeneralizedIntervalArithmetic.DirectedDotProduct.program_encloses
 #audit_namespace GeneralizedIntervalArithmetic
+
+#audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.loop_encloses
+#audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.run_encloses
+#audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.binary16_products
+#audit_namespace GeneralizedIntervalArithmetic.MixedDotProduct
+#audit_namespace GeneralizedIntervalArithmetic.MixedDotProductProgram
+
+#audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.addBounds_sound
+#audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.paired_run_encloses
