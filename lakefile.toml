@@ -648,3 +648,12 @@ name = "ExactSignProgram"
 
 [[lean_lib]]
 name = "ExactSign"
+
+[[lean_lib]]
+name = "ReluBatch"
+
+[[lean_lib]]
+name = "DirectedBatchProgram"
+
+[[lean_lib]]
+name = "DirectedBatch"
