@@ -161,8 +161,11 @@ dependence between quantities computed from the same input.
 
 [Width attribution and iterative refinement](GRADIENT_WIDTH.md) separates
 the representable endpoint cost from dependency and intermediate rounding.
-It also gives a shared-parameter refinement theorem for an input line with
-strict masks, including a geometric bound on excess endpoint error.
+For a line with strict masks, the [directed refinement client](GRADIENT_WIDTH.md#directed-binary64-refinement)
+keeps the input coordinates correlated and can recover the sign in the
+identical-activation example above. Lean proves containment and nesting
+for the directed algorithm. The geometric error bound applies to its
+exact rational reference.
 
 ### Proved examples
 
