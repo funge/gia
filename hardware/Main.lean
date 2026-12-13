@@ -1,3 +1,4 @@
+import ExactSignProgram
 import DirectedBackpropProgram
 import DirectedReluProgram
 import DirectedDotProductProgram
@@ -922,9 +923,8 @@ def backprop {n h : Nat}
     (c : Float) (X : Fin n → Bounds Float) (t : Float) :
     IO (Option ((Fin h → DirectedBackpropProgram.Row Float n) × Bounds Float)) := do
   unless t.isFinite && valid W b V c X do return none
-  DirectedBackpropProgram.run add multiply subtract chooseMax finiteLt 0.0
-    (fun j i => point (W j i)) (fun j => point (b j)) (fun j => point (V j))
-    (point c) X (point t)
+  ExactSignProgram.run add multiply subtract chooseMax finiteLt 0.0
+    (fun a => a.toBits.toNat) W b V c X t
 
 /-- Qualification protocol; dimension limits apply only to this test client. -/
 def serve (gradients : Bool) : IO Unit := do

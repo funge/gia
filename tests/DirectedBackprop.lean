@@ -51,7 +51,7 @@ def checkRow (p : Bounds ℚ) :=
 
 theorem rounded_zero_unknown : checkRow ⟨0,tiny⟩ = (none,0) := by
   have h : ¬tiny < 0 := not_lt_of_ge (by unfold tiny; positivity)
-  simp [checkRow, backwardRow, lt, h]
+  simp [checkRow, backwardRow, resolve, lt, h]
 
 theorem upper_zero_unknown : checkRow ⟨-1,0⟩ = (none,0) := rfl
 theorem kink_unknown : checkRow (point 0) = (none,0) := rfl

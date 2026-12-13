@@ -1,3 +1,4 @@
+import ExactSign
 import MixedDotProduct
 import DirectedBackprop
 import DirectedRelu
@@ -2235,8 +2236,14 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.relu_select_sound
 #audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.run_encloses
 #audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.forward_encloses
+#audit_axioms GeneralizedIntervalArithmetic.DirectedBackprop.resolve_sound
 #audit_axioms GeneralizedIntervalArithmetic.DirectedBackprop.row_encloses
 #audit_axioms GeneralizedIntervalArithmetic.DirectedBackprop.run_encloses
+#audit_axioms GeneralizedIntervalArithmetic.ExactSign.units_exact
+#audit_axioms GeneralizedIntervalArithmetic.ExactSign.bounds_exact
+#audit_axioms GeneralizedIntervalArithmetic.ExactSign.certify_iff
+#audit_axioms GeneralizedIntervalArithmetic.ExactSign.certify_sound
+#audit_axioms GeneralizedIntervalArithmetic.ExactSign.run_encloses
 #audit_namespace GeneralizedIntervalArithmetic
 
 #audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.loop_encloses
