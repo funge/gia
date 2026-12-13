@@ -1,3 +1,4 @@
+import ReluTwoHidden
 import DirectedBatch
 import ExactSign
 import MixedDotProduct
@@ -2222,7 +2223,11 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.ReluNetworkInference.sound
 #audit_axioms GeneralizedIntervalArithmetic.ReluNetworkInference.extrema_of_joint_reachability
 #audit_axioms GeneralizedIntervalArithmetic.ReluBackprop.predict_of_rat
+#audit_axioms GeneralizedIntervalArithmetic.ReluBackprop.relu_deriv
+#audit_axioms GeneralizedIntervalArithmetic.ReluBackprop.hasFDerivAt_loss_comp
 #audit_axioms GeneralizedIntervalArithmetic.ReluBackprop.hasFDerivAt_loss
+#audit_axioms GeneralizedIntervalArithmetic.ReluTwoHidden.firstDelta_eq
+#audit_axioms GeneralizedIntervalArithmetic.ReluTwoHidden.hasFDerivAt_loss
 #audit_axioms GeneralizedIntervalArithmetic.BinaryFormatReuse.include_format
 #audit_axioms GeneralizedIntervalArithmetic.BinaryFormatReuse.scale_presentation
 #audit_axioms GeneralizedIntervalArithmetic.BinaryFormatReuse.product_format
