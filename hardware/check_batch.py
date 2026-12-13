@@ -3,7 +3,7 @@ from fractions import Fraction
 import subprocess
 import sys
 
-from check_backprop import cases as single_cases, reference
+from check_backprop import PointWidths, cases as single_cases, is_point, reference
 from check_dot import INF, SIGN, add, decode, rounded_pair
 from check_relu import model, point, word
 
@@ -80,6 +80,7 @@ def check(exe, average):
             *(a for r in w for a in r), *b, *v, c, *(t for _, t in samples)])))
     result = subprocess.run([exe, "--batch-"+kind], input="\n".join(lines)+"\n",
                             text=True, capture_output=True, check=True, timeout=120)
+    widths = PointWidths()
     seen = {}
     successes = denormals = 0
     for (mode, name, net, samples), line in zip(requests, result.stdout.splitlines(), strict=True):
@@ -89,6 +90,8 @@ def check(exe, average):
         got = None if out == "none" else [tuple(map(int, a.split(":"))) for a in out.split(",")]
         expected, exact = oracle(net, samples, average)
         assert got == expected, (kind, mode, name, got, expected)
+        if mode == 0 and len(samples) > 1 and all(is_point(box) for box, _ in samples):
+            widths.record(got, exact)
         if got is not None:
             successes += 1
             for (l, u), (a, b) in zip(got, exact, strict=True):
@@ -107,6 +110,7 @@ def check(exe, average):
         assert seen[0, "third"][0][0] < Fraction(1, 3) < seen[0, "third"][0][1]
     else:
         assert seen[0, "wide"] == [(0, 4)] and seen[0, "narrow"] == [point(1)]
+    widths.report("Multi-example batch "+kind)
     print(f"PASS batch {kind}: {len(requests)} calls, {successes} enclosures, "
           f"{len(requests)-successes} unknowns, {denormals} extra denormal flags")
 

@@ -2,8 +2,40 @@
 import subprocess
 import sys
 
-from check_dot import INF, MAX, SIGN, add, decode, multiply
+from check_dot import INF, MAX, SIGN, add, decode, multiply, rounded_pair
 from check_relu import affine, cases as forward_cases, exact_affine, model, oracle, point, word
+
+
+class PointWidths:
+    """Compare point gradients with rounding the exact result just once."""
+    def __init__(self):
+        self.runs = self.unknown = self.total = self.best = self.single = 0
+        self.nonzero = self.best_nonzero = 0
+
+    def record(self, got, real):
+        if got is None:
+            self.unknown += 1
+            return
+        self.runs += 1
+        for (l, u), (a, b) in zip(got, real, strict=True):
+            assert a == b
+            pair = decode(l), decode(u)
+            self.total += 1
+            tight = pair == tuple(map(decode, rounded_pair(a)))
+            self.best += tight
+            if a:
+                self.nonzero += 1
+                self.best_nonzero += tight
+            self.single += pair[0] == pair[1]
+
+    def report(self, label):
+        print(f"{label} point cases: {self.runs} successful, {self.unknown} unknown; "
+              f"{self.best}/{self.total} tightest binary64 pairs, {self.single} singletons, "
+              f"{self.best_nonzero}/{self.nonzero} tightest among nonzero coefficients")
+
+
+def is_point(box):
+    return all(decode(a) == decode(b) for a, b in box)
 
 
 def product(a, b):
@@ -87,6 +119,7 @@ def check(exe):
                             text=True, capture_output=True, check=True, timeout=120)
     output = result.stdout.splitlines()
     assert len(output) == len(requests), result.stderr
+    widths = PointWidths()
     successes = denormals = recovered = 0
     seen = {}
     for (mode, name, net, t), line in zip(requests, output):
@@ -96,6 +129,8 @@ def check(exe):
         got = None if out == "none" else [tuple(map(int, a.split(":"))) for a in out.split(",")]
         expected, exact = reference(net, t)
         assert got == expected, (mode, name, got, expected)
+        if mode == 0 and is_point(net[0]):
+            widths.record(got, exact)
         strict, _ = reference(net, t, recover=False)
         if strict is not None:
             assert got == strict, (mode, name, "changed a strict result")
@@ -122,6 +157,7 @@ def check(exe):
     for case in ("signed_zero", "crossing", "touch_lower", "touch_upper", "tiny_crossing",
                  "cancel_zero", "db_overflow", "dw_overflow", "dv_overflow", "dc_overflow"):
         assert seen[0, case] is None, case
+    widths.report("One hidden layer")
     print(f"PASS ReLU backprop: {len(requests)} calls, {successes} enclosures, "
           f"{recovered} recovered, {len(requests)-successes} unknowns, {denormals} extra denormal flags")
 
