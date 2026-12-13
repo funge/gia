@@ -108,3 +108,35 @@ all four blocks and the derivative on an arbitrary perturbation.
 lake build ReluBackprop
 lake env lean tests/ReluBackprop.lean
 ```
+
+## Exact mini-batch gradients
+
+[ReluBatch.lean](ReluBatch.lean) fixes a finite family of inputs and targets.
+All examples use one parameter vector. Repeated examples count separately.
+For example index a, let Lₐ be its half-squared loss and Gₐ its four
+coefficient blocks from the table above. Assume every hidden preactivation
+is nonzero for every example. The signs may differ across examples.
+
+| Theorem | Loss | Coefficients of the total derivative |
+| --- | --- | --- |
+| `hasFDerivAt_sumLoss` | ∑ₐ Lₐ | ∑ₐ Gₐ |
+| `hasFDerivAt_meanLoss` | (∑ₐ Lₐ) / k | (∑ₐ Gₐ) / k |
+
+The sum over zero examples is the constant zero function. The mean requires
+`NeZero k`. Both proofs use linearity of the pairing with an arbitrary joint
+parameter perturbation.
+
+The [two-example fixture](tests/ReluBatch.lean) adds input `(-6, 1)` and
+target `8` to the example above. The first example activates only row one,
+the second only row two. The prediction errors are −5 and 3. The summed
+loss is 17 and the mean loss is 17/2. The summed coefficients are
+
+```
+dW = ((20, -30), (-90, 15))
+db = (10, 15)
+dv = (-10, 6)
+dc = -2
+```
+
+The mean halves all four blocks. See [directed batch evaluation](BINARY64_RELU_BACKPROP.md#mini-batches)
+for the binary64 implementation and its contracts.

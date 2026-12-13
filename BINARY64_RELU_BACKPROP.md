@@ -81,3 +81,40 @@ Run `./check.sh` and `./hardware/check.sh` with the pinned toolchain. The
 It returns each row's dW entries, db and dv in order, then dc. Native checks
 exercise the adapter, compiler and hardware empirically. The theorem remains
 conditional on the contracts above.
+
+## Mini-batches
+
+The [batch program](DirectedBatchProgram.lean) takes one pass per example,
+with shared weights and biases. Each example has its own closed input box
+and fixed target. Each mask is checked on that example's box, so different
+examples may activate different rows. A single box that touches or crosses
+a kink still makes the batch unknown.
+
+Starting with point zeros, the program adds each example's four gradient
+blocks outward in index order. An empty sum returns zeros. The mean requires
+at least one example. It builds a count interval by adding point ones to
+zero and divides the completed sum by that interval using directed division.
+A failed pass or operation aborts the batch. In particular, intermediate
+overflow can return unknown even when the mathematical mean is finite.
+
+[DirectedBatch.lean](DirectedBatch.lean) connects this program to the
+[real batch derivative](RELU_NETWORK_INFERENCE.md#exact-mini-batch-gradients).
+
+- `exactSign_samples` supplies the per-example derivative and enclosure
+  contract from `ExactSign.run_encloses` under the single-example assumptions.
+- `sum_encloses` uses directed addition and decoded zero. `mean_encloses`
+  also uses decoded one, `count_sound` and the directed division contract.
+  A successful result encloses all coefficients of the total derivative
+  for every simultaneous choice of real inputs from the boxes.
+
+The [Lean fixture](tests/DirectedBatch.lean) exercises the shared program
+with rational endpoints. [Compiled tests](hardware/check_batch.py) check
+binary64 endpoint words, exact rational containment and caller environment
+restoration. They include a sum of errors `(2⁵⁴, 1, −2⁵⁴)` with dc enclosure
+`[0, 4]`. Reordering to `(2⁵⁴, −2⁵⁴, 1)` gives `[1, 1]`.
+
+The `--batch-sum` and `--batch-mean` test protocols take a header of caller
+mode, input width, hidden width and batch size. Supply all input boxes in
+example order, then the shared W (row-major), b, v, c and all targets.
+Each interval uses two raw words, lower first. Responses use the single-example
+gradient layout. Only the test client limits widths to 64 and batch size to 256.
