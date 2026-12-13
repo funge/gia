@@ -5,6 +5,7 @@ from statistics import median
 import subprocess
 import sys
 
+import gradient_width
 from check_backprop import PointWidths, is_point, reference
 from check_dot import decode, multiply, reference as dot
 from check_relu import affine, exact_affine, point, word
@@ -22,6 +23,8 @@ def cases():
                          [(1, 7, 2), (-2, 1, 1), (3, -4, -1), (0, 2, -1)],
                          [-3, 3, -4, 1], [-2, 3, 5, -1], 1, 2)
     yield "quadratic", net([(1, 2)], [(1,)], [0], [(1,)], [0], [1], 0, 3)
+    yield "off_center", net([(1, 2)], [(1,)], [0], [(1,)], [0], [1], 0, 3.25)
+    yield "floor", net([point(0.1)], [(1,)], [0], [(1,)], [0], [1], 0, 0)
     yield "duplicate", net([(1, 2)], [(1,)], [0], [(1,), (1,)], [0, 0], [1, -1], 1, 0)
     yield "lost_sign", net([(1, 2)], [(1,), (1,)], [0, 0], [(1, -1)], [0.5], [1], 0, 1)
     yield "first_touch", net([(0, 2)], [(1,)], [0], [(1,)], [1], [1], 0, 0)
@@ -118,6 +121,7 @@ def check(exe):
                             text=True, capture_output=True, check=True, timeout=120)
     successes = denormals = 0
     seen = {}
+    records = {}
     dense, boundary = PointWidths(), PointWidths()
     relative = []
     for (mode, name, data), line in zip(requests, result.stdout.splitlines(), strict=True):
@@ -138,6 +142,8 @@ def check(exe):
             g = exact(data, [l + (r-l)*fraction for l, r in box])
             for (l, r), value in zip(intervals, g, strict=True):
                 assert l <= value <= r, (mode, name, l, value, r)
+        if mode == 0:
+            records[name] = gradient_width.account(data, intervals, exact)
         if mode == 0 and is_point(data[0]):
             stats = dense if name.startswith("dense") else boundary
             stats.record(got, list(map(point, g)))
@@ -155,6 +161,7 @@ def check(exe):
     for name in ("first_touch", "second_touch", "second_cross", "lost_sign", "overflow",
                  "overflow_dw", "nan", "reversed", "infinite"):
         assert (0, name) not in seen, name
+    gradient_width.report(records)
     boundary.report("Two hidden layers, regressions")
     dense.report("Two hidden layers, dense")
     assert dense.runs == 64 and dense.total == 64*30
