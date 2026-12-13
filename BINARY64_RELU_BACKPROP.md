@@ -118,3 +118,94 @@ mode, input width, hidden width and batch size. Supply all input boxes in
 example order, then the shared W (row-major), b, v, c and all targets.
 Each interval uses two raw words, lower first. Responses use the single-example
 gradient layout. Only the test client limits widths to 64 and batch size to 256.
+
+## Two hidden layers
+
+For one example, [DirectedTwoHidden.run_encloses](DirectedTwoHidden.lean)
+proves that every successful pass encloses all six blocks of the
+[exact total derivative](RELU_NETWORK_INFERENCE.md#exact-backpropagation-through-two-hidden-layers)
+for every real input in the original closed box. The widths are arbitrary
+finite sizes and all parameters and the target are fixed. The proof uses
+the same decoding, ordering, selection and arithmetic contracts as the
+one-hidden-layer pass. `binary64_sound` supplies the sign certificate.
+
+The [program](DirectedTwoHiddenProgram.lean) stores each first-layer
+mask and activation interval together. Certified inactive activations
+become point zeros. It runs the existing backward pass on the resulting
+box, retaining the second-layer bias gradients δ₂. For active first-layer
+row j, the directed dot product of δ₂ and column j of U encloses δ₁[j].
+Multiplying by each input interval gives the first weight gradients.
+An inactive first row skips the entire dot product and all its weight
+products, even if an unused intermediate would overflow.
+
+Both layers try the strict endpoint tests before exact sign recovery.
+In the second layer, the fallback is exact for the **activation box**.
+That box can include unattainable combinations. For example, two identical
+first activations over [1, 2] give an exact difference of zero. Adding
+1/2 makes the second preactivation positive everywhere. Treating the two
+activations independently gives [−1/2, 3/2], so the pass returns unknown.
+An unresolved sign or failed required operation aborts the whole pass.
+
+Run `./hardware/check.sh` for the [native checks](hardware/check_two_hidden.py).
+The `--two-hidden` client accepts caller mode, input width and the two hidden
+widths, then the input endpoint pairs, W, b, U, d, v, c and target as raw
+words in row-major order. It emits each first row's weight gradients and
+bias gradient, followed by the one-hidden-layer layout for the remaining
+blocks. The test client caps all three widths at 64.
+
+## How tight are the gradient bounds?
+
+A successful result guarantees containment. The operation contracts alone
+give no bound on excess width. Even exact interval operations can lose
+dependence between quantities computed from the same input.
+
+### Proved examples
+
+The [Lean fixture](tests/DirectedTwoHidden.lean) uses the shared program
+with rational interval arithmetic. The native binary64 tests reproduce
+both examples with the same endpoints.
+
+| Input and network | Coefficient | Exact range | Interval result |
+| --- | --- | --- | --- |
+| x ∈ [1, 2], identity layers, target 3 | First weight | [−9/4, −2] | [−4, −1] |
+| x ∈ [1, 2], duplicate second neurons with opposite readout weights | First bias | [0, 0] | [−2, 2] |
+
+The first coefficient is x(x − 3), with minimum at x = 3/2. Multiplying
+[1, 2] by [−2, −1] loses the shared x and produces twelve times the
+necessary width. The second example rules out any finite multiple of
+the exact range width as a general upper bound.
+
+### Point-input measurements
+
+The test oracle evaluates each real gradient with exact fractions. It
+rounds each coefficient outward once to obtain the narrowest binary64
+pair and compares decoded endpoints, treating signed zeros as equal.
+Counts use one caller mode per case. All four modes are checked for the
+same output words and environment restoration. Unknown results are
+excluded from coefficient counts.
+
+| Regression set | Successful point cases | Unknown | Tight pairs | Tight among nonzero coefficients |
+| --- | ---: | ---: | ---: | ---: |
+| One hidden layer | 23 | 16 | 98/120 | 52/74 |
+| Multi-example sum | 10 | 4 | 28/29 | 28/29 |
+| Multi-example mean | 10 | 4 | 28/29 | 28/29 |
+| Two hidden layers, boundary cases | 9 | 4 | 76/83 | 56/63 |
+| Two hidden layers, seeded dense networks | 64 | 0 | 1,137/1,920 | 13/796 |
+
+The regression sets have different inputs and purposes, so comparing
+their fractions does not isolate the effect of depth. The batch rows
+exclude empty and singleton batches.
+
+For 64 seeded networks of widths 2 → 3 → 4 → 1, all 1,920 coefficients
+were enclosed. The generator uses Python's `Random(1729)` and draws the
+inputs, parameters and targets uniformly from [−1, 1]. Of 1,137 tight
+pairs, 1,124 corresponded to exact zeros. For the 796 nonzero coefficients,
+13 pairs were tight. The median relative width (upper minus lower, divided
+by the absolute exact value) was 1.44 × 10⁻¹⁵, the 95th percentile was
+9.22 × 10⁻¹⁵ and the maximum was 1.36 × 10⁻¹³. These describe this sample
+only. The separate integer regression gives 30 exact singletons.
+
+Cancellation can dominate even at a point. With δ₂ = (1, 1, 1) and
+an active first neuron, accumulating the column (2⁵⁴, 1, −2⁵⁴) gives
+[0, 4] for the exact first bias gradient 1. Permuting the neurons to
+cancel the large terms first gives [1, 1].

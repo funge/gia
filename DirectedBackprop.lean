@@ -68,6 +68,42 @@ theorem row_encloses (hm : OpSound decode mul (· * ·))
       ReluNetworkInference.relu, max_eq_left neg.le]
     exact ⟨neg.ne, fun _ => h0, h0, h0⟩
 
+/-- Retain the strict signs needed when this pass is used as a suffix. -/
+theorem run_certifies (ha : OpSound decode add (· + ·)) (hm : OpSound decode mul (· * ·))
+    (hs : OpSound decode sub (· - ·)) (hmax : HardwareMultiplication.SelectSound decode mx max)
+    (hl : HardwareDivision.CompareSound decode lt) (hz : decode zero = some 0)
+    {W : Fin h → Fin n → Bounds F} {B V : Fin h → Bounds F}
+    {C T D : Bounds F} {X : Fin n → Bounds F} {R : Fin h → Row F n}
+    (p : Params n h) (x : Fin n → ℝ) (t : ℝ)
+    (hw : ∀ j i, Contains decode (W j i) (p.1 j i))
+    (hb : ∀ j, Contains decode (B j) (p.2.1 j))
+    (hv : ∀ j, Contains decode (V j) (p.2.2.1 j))
+    (hc : Contains decode C p.2.2.2) (hx : ∀ i, Contains decode (X i) (x i))
+    (ht : Contains decode T t)
+    {recover : Fin h → Option Bool}
+    (hr : run (m := Id) add mul sub mx lt zero W B V C X T recover = some (R, D))
+    (hrec : ∀ j, SignSound (preactivation p x j) (recover j) := by intro; trivial) :
+    let g := gradient p x t
+    (∀ j, preactivation p x j ≠ 0) ∧
+      (∀ j i, Contains decode ((R j).dw i) (g.1 j i)) ∧
+      (∀ j, Contains decode (R j).db (g.2.1 j)) ∧
+      (∀ j, Contains decode (R j).dv (g.2.2.1 j)) ∧ Contains decode D g.2.2.2 := by
+  simp only [run, Bind.bind, Pure.pure] at hr
+  split at hr <;> try contradiction
+  rename_i P O hf
+  obtain ⟨hp, ho⟩ := DirectedRelu.forward_encloses ha hm hmax hz
+    p.1 p.2.1 p.2.2.1 p.2.2.2 x hw hb hv hc hx hf
+  split at hr <;> try contradiction
+  rename_i E he
+  have herr := hs _ _ _ _ _ he ho ht
+  split at hr <;> try contradiction
+  rename_i rows hrw
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hr)
+  have hrow := fun j => row_encloses hm hl hz hx herr (hv j) (hp j)
+    (DirectedRelu.collect_sound hrw j) (hrec j)
+  exact ⟨fun j => (hrow j).1, fun j => (hrow j).2.1,
+    fun j => (hrow j).2.2.1, fun j => (hrow j).2.2.2, herr⟩
+
 /-- Success both discharges the exact differentiability hypothesis and
 encloses every coefficient of the total derivative for each admitted input. -/
 theorem run_encloses (ha : OpSound decode add (· + ·)) (hm : OpSound decode mul (· * ·))
@@ -89,20 +125,7 @@ theorem run_encloses (ha : OpSound decode add (· + ·)) (hm : OpSound decode mu
       (∀ j i, Contains decode ((R j).dw i) (g.1 j i)) ∧
       (∀ j, Contains decode (R j).db (g.2.1 j)) ∧
       (∀ j, Contains decode (R j).dv (g.2.2.1 j)) ∧ Contains decode D g.2.2.2 := by
-  simp only [run, Bind.bind, Pure.pure] at hr
-  split at hr <;> try contradiction
-  rename_i P O hf
-  obtain ⟨hp, ho⟩ := DirectedRelu.forward_encloses ha hm hmax hz
-    p.1 p.2.1 p.2.2.1 p.2.2.2 x hw hb hv hc hx hf
-  split at hr <;> try contradiction
-  rename_i E he
-  have herr := hs _ _ _ _ _ he ho ht
-  split at hr <;> try contradiction
-  rename_i rows hrw
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hr)
-  have hrow := fun j => row_encloses hm hl hz hx herr (hv j) (hp j)
-    (DirectedRelu.collect_sound hrw j) (hrec j)
-  exact ⟨hasFDerivAt_loss p x t (fun j => (hrow j).1), fun j => (hrow j).2.1,
-    fun j => (hrow j).2.2.1, fun j => (hrow j).2.2.2, herr⟩
+  obtain ⟨hne, hg⟩ := run_certifies ha hm hs hmax hl hz p x t hw hb hv hc hx ht hr hrec
+  exact ⟨hasFDerivAt_loss p x t hne, hg⟩
 
 end GeneralizedIntervalArithmetic.DirectedBackprop

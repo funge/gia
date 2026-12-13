@@ -1,3 +1,4 @@
+import DirectedTwoHidden
 import ReluTwoHidden
 import DirectedBatch
 import ExactSign
@@ -2244,7 +2245,12 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.DirectedRelu.forward_encloses
 #audit_axioms GeneralizedIntervalArithmetic.DirectedBackprop.resolve_sound
 #audit_axioms GeneralizedIntervalArithmetic.DirectedBackprop.row_encloses
+#audit_axioms GeneralizedIntervalArithmetic.DirectedBackprop.run_certifies
 #audit_axioms GeneralizedIntervalArithmetic.DirectedBackprop.run_encloses
+#audit_axioms GeneralizedIntervalArithmetic.DirectedTwoHidden.binary64_sound
+#audit_axioms GeneralizedIntervalArithmetic.DirectedTwoHidden.prepare_sound
+#audit_axioms GeneralizedIntervalArithmetic.DirectedTwoHidden.backward_sound
+#audit_axioms GeneralizedIntervalArithmetic.DirectedTwoHidden.run_encloses
 #audit_axioms GeneralizedIntervalArithmetic.ExactSign.units_exact
 #audit_axioms GeneralizedIntervalArithmetic.ExactSign.bounds_exact
 #audit_axioms GeneralizedIntervalArithmetic.ExactSign.certify_iff
