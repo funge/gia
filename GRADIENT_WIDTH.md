@@ -82,8 +82,7 @@ For either endpoint, `endpoint_gap` bounds the excess over the exact range by
 The bound shrinks by four per split level. Actual improvement can be zero.
 This rate applies to rational restriction and chord correction before finite
 endpoint conversion. It does not assert a rate for arbitrary networks,
-independent input boxes or the binary64 adapter. The refinement is a
-proof-side evaluator separate from the existing native pass.
+independent input boxes or the binary64 adapter.
 
 ## Checked examples
 
@@ -108,7 +107,7 @@ For identical first activations, their difference plus 1/2 is certified
 positive even though the independent activation box loses the sign.
 
 Run `lake build`, `lake env lean tests/GradientLine.lean` and
-`./hardware/check.sh`. The native checks use the existing unrefined
+`./hardware/check.sh`. The baseline measurements use the unrefined
 [directed pass](BINARY64_RELU_BACKPROP.md#two-hidden-layers). For each
 successful line or point, the Python oracle evaluates C independently,
 checks strict signs, reconstructs each quadratic from three exact values,
@@ -137,3 +136,86 @@ For the 64 seeded point networks, 793 of 1,920 coefficients needed distinct
 endpoints even with optimal rounding and 783 had additional directed
 width. The counts can overlap. The checks use one observation per case
 after comparison against the directed oracle in all four caller modes.
+
+## Directed binary64 refinement
+
+The [compiled client](hardware/Main.lean) accepts `--refine` with the same
+row-major raw words and output order as [`--two-hidden`](BINARY64_RELU_BACKPROP.md#two-hidden-layers).
+Insert the requested depth after the two hidden widths. The test client
+caps depth at eight because each extra level doubles the number of cells.
+**Each input pair is ordered by parameter**, first Xᵢ(0), then Xᵢ(1).
+Coordinates can decrease. For example, (1, 2) and (2, 1) specify a line
+on which the sum is always 3. Off-line points in the enclosing square
+have no guarantee from this call.
+
+[DirectedGradient.factors](DirectedGradientProgram.lean) propagates
+directed bounds at both ends, layer by layer. At each row the existing
+strict sign check and exact binary64 fallback must certify the same mask
+at both ends. A zero, sign change or unresolved sign returns unknown.
+The second layer can still fail if rounding has widened the first
+activations too far at an endpoint. Inactive rows skip their delta
+products or transpose sums. A factor certified zero at both ends skips
+the final product and all subdivision. A rounded zero or a bound that
+merely includes zero cannot certify inactivity.
+
+The [refinement program](DirectedRefinementProgram.lean) starts from the
+product of the factor hulls. Depth one uses the existing directed
+[affine product](HardwareAffineProduct.lean) with residual multiplier
+[0, 1/4]. To bisect a cell, it halves both endpoint intervals before
+adding them with directed rounding. This keeps even large same-sign
+averages finite but can widen an average near underflow. Each level
+requires a full closed cover. If any child fails, the whole level is
+discarded for that coefficient. Later levels still run. For example,
+on [−2¹⁰²³, 2¹⁰²³] with first weight 2⁻¹⁰²⁴, bias 1, identity second
+layer and readout, and target 1, the first weight gradient is 2⁻¹⁰²⁴x².
+The difference of the input endpoints overflows at depth one. Depth
+two improves the lower bound from −2¹⁰²² to −2¹⁰²⁰. Failure to prepare
+the factors or obtain the initial enclosure for any coefficient returns
+unknown for the whole request.
+
+[DirectedGradient.enclose_sound](DirectedGradient.lean) proves the total
+derivative and containment for every coordinate, depth and real parameter
+in [0, 1]. `DirectedGradient.nested` proves that a successful result
+survives each additional level and never widens. These theorems require
+the stated decoding, arithmetic, comparison, constant and sign contracts.
+`DirectedTwoHidden.binary64_sound` discharges the sign certificate for
+the bit decoder. The native arithmetic, IO and compiler are tested
+separately. No binary64 convergence rate follows from containment.
+
+### Compiled measurements
+
+Run `lake build`, `lake env lean tests/DirectedGradient.lean` and
+`./hardware/check.sh`. The [test oracle](hardware/check_refinement.py)
+checks raw words including signed-zero ties, caller environment restoration
+and nesting. It independently computes continuous quadratic extrema from
+exact gradients and the rational refinement from the original endpoint
+factors. For every successful coefficient it checks that the exact range
+lies inside the rational refinement, which in turn lies inside the
+directed result. The second inclusion is an empirical comparison here.
+
+Across four caller modes and depths 0 through 4, 520 of 680 requests
+succeeded and 160 returned the expected unknown. The binary64 identity
+example reproduces every endpoint in the target 13/4 table above.
+The duplicate-neuron bias already gives [0, 0] at depth zero. The
+identical-activation example that lost its sign in the box pass succeeds.
+
+The following sums count each of the 120 coefficients from eight seeded
+lines once at each depth. Rational excess is the rational refinement
+width minus true variation. Additional binary64 width is the directed
+width minus the rational refinement width, including endpoint storage.
+The sum of true widths was about 1.20750 at every depth.
+
+| Depth | Narrower than depth zero | Rational excess | Additional binary64 width |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 0.146964 | 3.76945 × 10⁻¹⁴ |
+| 1 | 44 | 0.00205447 | 3.85949 × 10⁻¹⁴ |
+| 2 | 44 | 0.000528161 | 3.84877 × 10⁻¹⁴ |
+| 3 | 44 | 0.000124896 | 3.85485 × 10⁻¹⁴ |
+| 4 | 44 | 0.0000318781 | 3.89470 × 10⁻¹⁴ |
+
+None of these 120 intervals attained the tightest binary64 pair at the
+tested depths. Subdivision reuses the endpoint bounds, so it cannot
+generally undo rounding in the deltas. The point sum (2⁵⁴, 1, −2⁵⁴)
+still gives [0, 4] throughout. With identity layers on the line from
+binary64 0.1 to 0.9 and target 1, the first weight improves at depth one
+and then stalls above the representable optimum through depth four.

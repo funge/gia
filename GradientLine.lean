@@ -1,3 +1,4 @@
+import GradientCoord
 import GradientRefinement
 import ReluTwoHidden
 
@@ -80,14 +81,6 @@ def delta₁ (j : Fin h) :=
   scale (gate (L.z₁ j)) (affine (fun l => L.U l j) 0 L.delta₂)
 
 end Line
-
-inductive Coord (n h k : ℕ) where
-  | weight₁ (j : Fin h) (i : Fin n)
-  | bias₁ (j : Fin h)
-  | weight₂ (l : Fin k) (j : Fin h)
-  | bias₂ (l : Fin k)
-  | output (l : Fin k)
-  | bias
 
 noncomputable def Coord.get (q : Coord n h k) (g : Params n h k) : ℝ :=
   match q with
