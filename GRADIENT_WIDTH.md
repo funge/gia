@@ -282,3 +282,113 @@ The adaptive implementation visits each chosen node once, so the savings
 reflect both reuse and early stopping. These counts do not measure elapsed
 time. Across 34 cases, seven caps and four caller modes, 728 adaptive
 requests returned enclosures and 224 returned expected unknowns.
+
+## Certified stopping by absolute endpoint error
+
+The [certified evaluator](CertifiedGradientProgram.lean) answers a
+question about each gradient coefficient separately. How far could
+either endpoint of the current enclosure move inward if we continued
+refining, even with higher precision?
+
+Write [m, M] for the exact range on the original input line and [L, U]
+for the returned interval. The requested tolerance ε is a finite
+nonnegative absolute error in the units of the coefficient. A successful
+certificate proves both inequalities
+
+```
+0 ≤ m − L ≤ ε
+0 ≤ U − M ≤ ε.
+```
+
+Thus the width exceeds the true variation by at most 2ε. The interval
+itself can be wide. With ε = 0, a certificate proves both endpoints
+are exact. This can be impossible when a real extremum is between two
+binary64 numbers.
+
+### Why the sample directions matter
+
+Every sample encloses one value of the product of the two affine factors
+at a shared parameter. For a sample [l, u], we have m ≤ u and l ≤ M.
+Keep the smallest sampled **upper** endpoint B and the largest sampled
+**lower** endpoint C. Initialize them to the upper and lower endpoints
+of the baseline enclosure, respectively. B and C need no ordering.
+
+A cell with enclosure [p, q] can stop when B − p ≤ ε and q − C ≤ ε.
+Both inequalities are tested using upward bounds on the differences.
+Comparison alone suffices when a difference is nonpositive. A failed
+subtraction cannot establish a positive gap test. The outward hull of
+the samples used by the earlier heuristic would be unsafe for this test.
+For instance, samples all equal to [0, 1] could enclose a constant 1/2
+and give no evidence that either 0 or 1 is attained.
+
+The baseline gets a test before subdivision. Each later cell intersects
+its inherited bound with the directed chord when available and samples
+the midpoint, including at the last permitted level. A failed sample
+adds no evidence. Every cell retains a bound on its entire closed domain.
+Two certified children certify their hull because each lower endpoint
+is at least m − ε and each upper endpoint is at most M + ε. Finally,
+combine witnesses from both subtrees and retest the global hull if needed.
+This lets different branches establish opposite extrema.
+
+[CertifiedGradient.enclose_sound](CertifiedGradient.lean) proves the
+total derivative and containment for every returned coefficient under
+the same strict sign, decoding and arithmetic contracts. Its accuracy
+conclusion uses the attained extrema from `GradientProduct.exact_range`
+via the shared affine factorization. `remaining` bounds how much any
+other valid enclosure could improve either endpoint. `nested` proves
+that raising the cap preserves success, never widens the interval and
+preserves previously established accuracy. Branches that pass their own
+test stop immediately. A certificate obtained only from the final pooled
+check may allow a tighter result when rerun at a higher cap.
+
+### Running the binary64 checks
+
+Use `lake build`, `lake env lean tests/DirectedGradient.lean` and
+`./hardware/check.sh`. The `--certify` client accepts the `--refine`
+input layout with one additional raw binary64 tolerance word immediately
+after the depth cap. The output appends an interval operation count and
+one bit per coefficient in the same order as the enclosures.
+
+| Result | Meaning |
+| --- | --- |
+| Interval with bit 1 | Both endpoint errors are at most ε |
+| Interval with bit 0 | Containment holds and the requested accuracy remains unproved |
+| `none` with `-` | No complete baseline result, invalid tolerance or invalid network input |
+
+A zero bit does not prove that the accuracy target is impossible. The
+samples can be too imprecise or the cap too small. Increasing the cap
+does not recover digits already lost during endpoint propagation.
+
+For x(x − 13/4) on [1, 2], a cap of one certifies tolerance 1/8 and
+declines the immediately smaller binary64 tolerance. A cap of two
+certifies 1/16. With a cap of three, the sample at x = 13/8 and the
+endpoint at x = 2 together certify [−169/64, −9/4] with zero tolerance.
+For the square of the binary64 input 0.1, the enclosure is already the
+tightest representable pair. The test certifies 2⁻⁵⁹ but leaves the
+next smaller tolerance unproved through cap six.
+
+### Measured accuracy and work
+
+The [native oracle](hardware/check_certified.py) independently evaluates
+sample gaps as exact fractions and checks the returned intervals against
+the continuous quadratic extrema. Across four caller rounding modes,
+3,136 requests produced 1,712 fully certified networks, 668 networks
+with valid enclosures and at least one unconfirmed coefficient, and
+756 expected unknowns. Invalid tolerances are included in the last group.
+
+For the same eight seeded lines at cap six, counting each case once,
+the largest measured endpoint error among certified coefficients was
+below the requested tolerance in both positive-tolerance runs.
+
+| Absolute tolerance | Certified coefficients | Largest certified endpoint error | Interval operations |
+| ---: | ---: | ---: | ---: |
+| 0 | 0/120 | — | 36,339 |
+| 1/4096 | 120/120 | 0.000241894398 | 1,082 |
+| 1/256 | 120/120 | 0.00349179253 | 680 |
+
+The counts include witness products and directed gap checks. They exclude
+network factor preparation and comparisons. Exact certification can cost
+more than the earlier heuristic because an unresolved cell continues
+until the cap even when rounding has stalled progress. The precision
+claim is conditional on the existing arithmetic and decoding contracts.
+The native binary64 adapter is tested separately.

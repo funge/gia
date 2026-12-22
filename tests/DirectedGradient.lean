@@ -1,4 +1,4 @@
-import AdaptiveGradient
+import CertifiedGradient
 import AuditPolicy
 
 namespace GeneralizedIntervalArithmetic.DirectedGradientChecks
@@ -91,6 +91,47 @@ noncomputable def stopped (sample : Option (Bounds ℚ)) : ℚ × ℚ :=
 
 theorem keep_parent :
     stopped (some ⟨-5,5⟩) = (1,3) ∧ stopped none = (1,3) := by decide +kernel
+
+noncomputable def certified (e : Engine ℚ Id) (target tol : ℚ) (depth : ℕ) :
+    Option (ℚ × ℚ × Bool) := Id.run do
+  let some r := CertifiedGradient.run e tol ⟨⟨1,1⟩,⟨2,2⟩⟩
+    ⟨⟨1-target,1-target⟩,⟨2-target,2-target⟩⟩ depth | return none
+  return some (r.box.lo,r.box.hi,r.certified)
+
+/-- Depth one samples the minimizer for target 3. For target 13/4
+the lower endpoint gap test at this depth has threshold 1/8. -/
+theorem certificate_thresholds :
+    certified engine 3 0 0 = some (-4,-1,false) ∧
+    certified engine 3 0 1 = some (-9/4,-2,true) ∧
+    certified engine (13/4) (1/8) 1 = some (-11/4,-9/4,true) ∧
+    certified engine (13/4) (1/8) 6 = some (-11/4,-9/4,true) ∧
+    certified engine (13/4) (1/16) 1 = some (-11/4,-9/4,false) ∧
+    certified engine (13/4) (1/16) 2 = some (-43/16,-9/4,true) ∧
+    certified engine 3 (-1) 4 = none := by decide +kernel
+
+/-- The minimum is witnessed in the right subtree. Pooling evidence
+certifies the global hull even though the left branch alone cannot. -/
+theorem sibling_witness :
+    certified engine (13/4) 0 2 = some (-43/16,-9/4,false) ∧
+    certified engine (13/4) 0 3 = some (-169/64,-9/4,true) := by decide +kernel
+
+noncomputable def noDiff : Engine ℚ Id := { engine with sub := fun _ _ => none }
+
+/-- Inconclusive subtraction, missing products and singleton zero factors
+are three distinct outcomes. -/
+theorem certificate_failures :
+    certified noDiff 3 100 0 = some (-4,-1,false) ∧
+    certified noProducts 3 0 2 = none ∧
+    (CertifiedGradient.run noProducts 0 (constant 0) (constant 1) 4).map
+      CertifiedGradient.Result.certified = some true := by decide +kernel
+
+/-- Outward samples covering the whole box need not witness either
+extremum exactly. Both endpoint checks must pass. -/
+theorem inward_samples :
+    Id.run (CertifiedGradient.check engine 0 ⟨0,1⟩ ⟨1,0⟩) = false ∧
+    Id.run (CertifiedGradient.check engine 0 ⟨0,1⟩ ⟨0,0⟩) = false ∧
+    Id.run (CertifiedGradient.check engine 0 ⟨0,1⟩ ⟨1,1⟩) = false ∧
+    Id.run (CertifiedGradient.check engine 0 ⟨0,1⟩ ⟨0,1⟩) = true := by decide +kernel
 
 end GeneralizedIntervalArithmetic.DirectedGradientChecks
 

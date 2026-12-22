@@ -1,3 +1,4 @@
+import CertifiedGradientProgram
 import AdaptiveGradientProgram
 import DirectedGradientProgram
 import DirectedTwoHiddenProgram
@@ -981,11 +982,14 @@ private def counted (counter : IO.Ref Nat) : DirectedGradient.Engine Float IO :=
 /-- Each input pair gives the values at t=0 and t=1, in either order.
 The output order matches --two-hidden. -/
 def refined {n h k : Nat} (depth : Nat) (adaptive : Bool) (counter : Option (IO.Ref Nat))
+    (certify : Option (Float × IO.Ref (List Bool)))
     (W : Fin h → Fin n → Float) (b : Fin h → Float) (U : Fin k → Fin h → Float)
     (d v : Fin k → Float) (c : Float) (X : Fin n → Bounds Float) (t : Float) :
     IO (Option (List (Bounds Float))) := do
   unless t.isFinite && validLayer W b && validParams U d v c &&
       (List.finRange n).all (fun i => (X i).lo.isFinite && (X i).hi.isFinite) do return none
+  if let some (tol,_) := certify then
+    unless tol.isFinite && !finiteLt tol 0.0 do return none
   let line := fun i => (⟨point (X i).lo, point (X i).hi⟩ : HardwareAffine.Form Float)
   let some G ← DirectedGradient.factors engine W b U d v c line t | return none
   let first : List (GradientLine.Coord n h k) := (List.finRange h).flatMap fun j =>
@@ -997,9 +1001,15 @@ def refined {n h k : Nat} (depth : Nat) (adaptive : Bool) (counter : Option (IO.
   let coords : List (GradientLine.Coord n h k) := first ++ second ++ [.bias]
   for q in coords do
     let (I,J) := G q
-    let some R ← (if adaptive then AdaptiveGradient.run ops I J depth
-      else DirectedGradient.enclose ops I J depth) | return none
-    result := R :: result
+    match certify with
+    | some (tol,flags) =>
+      let some r ← CertifiedGradient.run ops tol I J depth | return none
+      flags.modify (r.certified :: ·)
+      result := r.box :: result
+    | none =>
+      let some R ← (if adaptive then AdaptiveGradient.run ops I J depth
+        else DirectedGradient.enclose ops I J depth) | return none
+      result := R :: result
   return some result.reverse
 
 private def entries {n h : Nat} (r : Fin h → DirectedBackpropProgram.Row Float n)
@@ -1008,12 +1018,12 @@ private def entries {n h : Nat} (r : Fin h → DirectedBackpropProgram.Row Float
     (List.finRange n).map (r j).dw ++ [(r j).db, (r j).dv]) ++ [dc]
 
 inductive Request where
-  | forward | backprop | batchSum | batchMean | twoHidden | refine | uniformCount | adaptive
+  | forward | backprop | batchSum | batchMean | twoHidden | refine | uniformCount | adaptive | certify
   deriving BEq
 
 /-- Qualification protocol; dimension limits apply only to this test client. -/
 def serve (request : Request) : IO Unit := do
-  let profile := request == .adaptive || request == .uniformCount
+  let profile := request == .adaptive || request == .uniformCount || request == .certify
   let refining := request == .refine || profile
   let deep := request == .twoHidden || refining
   let gradients := request != .forward
@@ -1039,6 +1049,12 @@ def serve (request : Request) : IO Unit := do
       unless depth ≤ 8 do throw (IO.userError "refinement depth exceeds test limit")
       pure (depth, rest)
     else pure (0, words)
+    let (certify, words) ← if request == .certify then do
+      let raw :: rest := words | throw (IO.userError "missing absolute tolerance")
+      let tol ← DotNative.parseWord raw
+      let flags ← IO.mkRef ([] : List Bool)
+      pure (some (tol, flags), rest)
+    else pure (none, words)
     let k := if batched then size else 1
     let tailSize := if deep then h*size + 2*size else h
     unless mode < 4 && n ≤ 64 && h ≤ 64 && k ≤ 256 && (batched || size ≤ 64) &&
@@ -1066,7 +1082,7 @@ def serve (request : Request) : IO Unit := do
       let d := fun (l : Fin size) => a[d0+l.val]!
       let V := fun (l : Fin size) => a[d0+size+l.val]!
       if refining then
-        refined depth (request == .adaptive) counter W b U d V c (X 0) (t 0)
+        refined depth (request == .adaptive) counter certify W b U d V c (X 0) (t 0)
       else
         let g ← twoHidden W b U d V c (X 0) (t 0)
         pure (g.map fun (first, r, dc) =>
@@ -1094,10 +1110,16 @@ def serve (request : Request) : IO Unit := do
       | .twoHidden => "TWO_HIDDEN"
       | .refine | .uniformCount => "REFINE"
       | .adaptive => "ADAPTIVE"
+      | .certify => "CERTIFY"
     let suffix ← match counter with
       | none => pure ""
       | some ref => pure s!" {← ref.get}"
-    output.putStrLn s!"{tag} {rendered} restored {if denormal then "denormal" else "clean"}{suffix}"
+    let flags ← match certify, result with
+      | some (_,ref), some _ =>
+        pure (" " ++ String.mk ((← ref.get).reverse.map fun b => if b then '1' else '0'))
+      | some _, none => pure " -"
+      | none, _ => pure ""
+    output.putStrLn s!"{tag} {rendered} restored {if denormal then "denormal" else "clean"}{suffix}{flags}"
 
 end ReluNative
 
@@ -1105,6 +1127,7 @@ def main (args : List String) : IO Unit := do
   if args == ["--dot"] then DotNative.serve
   else if args == ["--relu"] then ReluNative.serve .forward
   else if args == ["--backprop"] then ReluNative.serve .backprop
+  else if args == ["--certify"] then ReluNative.serve .certify
   else if args == ["--adaptive"] then ReluNative.serve .adaptive
   else if args == ["--refine-count"] then ReluNative.serve .uniformCount
   else if args == ["--refine"] then ReluNative.serve .refine
