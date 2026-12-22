@@ -1,3 +1,4 @@
+import GradientBox
 import CertifiedGradient
 import AdaptiveGradient
 import DirectedGradient
@@ -2290,6 +2291,11 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.CertifiedGradient.enclose_sound
 #audit_axioms GeneralizedIntervalArithmetic.CertifiedGradient.remaining
 #audit_axioms GeneralizedIntervalArithmetic.CertifiedGradient.nested
+#audit_axioms GeneralizedIntervalArithmetic.GradientBox.split_domain
+#audit_axioms GeneralizedIntervalArithmetic.GradientBox.walk_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientBox.remaining
+#audit_axioms GeneralizedIntervalArithmetic.GradientBox.nested
+#audit_axioms GeneralizedIntervalArithmetic.GradientBox.enclose_sound
 #audit_namespace GeneralizedIntervalArithmetic
 
 #audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.loop_encloses

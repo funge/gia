@@ -1,4 +1,4 @@
-import CertifiedGradient
+import GradientBox
 import AuditPolicy
 
 namespace GeneralizedIntervalArithmetic.DirectedGradientChecks
@@ -132,6 +132,40 @@ theorem inward_samples :
     Id.run (CertifiedGradient.check engine 0 ⟨0,1⟩ ⟨0,0⟩) = false ∧
     Id.run (CertifiedGradient.check engine 0 ⟨0,1⟩ ⟨1,1⟩) = false ∧
     Id.run (CertifiedGradient.check engine 0 ⟨0,1⟩ ⟨0,1⟩) = true := by decide +kernel
+
+/-- The diagonal hides all variation of x-y. On the square [1,2]²
+the two mixed corners give opposite residuals. -/
+noncomputable def square (bias : ℚ) (depth : ℕ) (q : GradientLine.Coord 2 1 1) :
+    Option (ℚ × ℚ × Bool) := Id.run do
+  let eval := GradientBox.evaluate (n := 2) (h := 1) (k := 1) engine
+    (fun _ i => if i = 0 then 1 else -1) (fun _ => bias)
+    (fun _ _ => 1) (fun _ => 0) (fun _ => 1) 0 2
+  let plan := fun (X : GradientBox.Box ℚ 2) _ =>
+    some (if (X 0).hi - (X 0).lo < (X 1).hi - (X 1).lo then (1 : Fin 2) else 0)
+  let some G := GradientBox.walk engine eval plan depth (fun _ => ⟨1,2⟩) | return none
+  return some ((G q).box.lo,(G q).box.hi,GradientBox.certified engine 0 (G q))
+
+set_option maxHeartbeats 2000000 in
+theorem independent_coordinates :
+    square 2 0 .bias = some (-1,1,true) ∧
+    square 2 2 .bias = some (-1,1,true) ∧
+    square 2 0 (.weight₁ 0 0) = some (-2,2,false) ∧
+    square 2 1 (.weight₁ 0 0) = some (-3/2,2,false) ∧
+    square (1/2) 1 .bias = none := by decide +kernel
+
+/-- Duplicated activations cancel exactly. Only the four quarter
+boxes have sufficiently narrow independent activation bounds. -/
+noncomputable def recoverBox (depth : ℕ) : Bool :=
+  let eval := GradientBox.evaluate (n := 2) (h := 2) (k := 1) engine
+    (fun _ _ => 1) (fun _ => 0) (fun _ j => if j = 0 then 1 else -1)
+    (fun _ => 3/2) (fun _ => 1) 0 0
+  let plan := fun (X : GradientBox.Box ℚ 2) _ =>
+    some (if (X 0).hi - (X 0).lo < (X 1).hi - (X 1).lo then (1 : Fin 2) else 0)
+  (GradientBox.walk engine eval plan depth (fun _ => ⟨1,2⟩)).isSome
+
+set_option maxHeartbeats 2000000 in
+theorem recover_after_both_splits :
+    recoverBox 0 = false ∧ recoverBox 1 = false ∧ recoverBox 2 = true := by decide +kernel
 
 end GeneralizedIntervalArithmetic.DirectedGradientChecks
 
