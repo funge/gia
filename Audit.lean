@@ -1,3 +1,4 @@
+import AdaptiveGradient
 import DirectedGradient
 import GradientLine
 import DirectedTwoHidden
@@ -2280,6 +2281,10 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.DirectedGradient.factors_sound
 #audit_axioms GeneralizedIntervalArithmetic.DirectedGradient.nested
 #audit_axioms GeneralizedIntervalArithmetic.DirectedGradient.enclose_sound
+#audit_axioms GeneralizedIntervalArithmetic.AdaptiveGradient.walk_sound
+#audit_axioms GeneralizedIntervalArithmetic.AdaptiveGradient.walk_nested
+#audit_axioms GeneralizedIntervalArithmetic.AdaptiveGradient.nested
+#audit_axioms GeneralizedIntervalArithmetic.AdaptiveGradient.enclose_sound
 #audit_namespace GeneralizedIntervalArithmetic
 
 #audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.loop_encloses

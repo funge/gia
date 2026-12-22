@@ -1,4 +1,4 @@
-import DirectedGradient
+import AdaptiveGradient
 import AuditPolicy
 
 namespace GeneralizedIntervalArithmetic.DirectedGradientChecks
@@ -60,6 +60,37 @@ theorem skip_zero :
     (enclose noProducts (constant 0) (constant 1) 3).isSome = true ∧
     (enclose noProducts (constant 1) (constant 0) 3).isSome = true ∧
     (enclose noProducts ⟨⟨0,1⟩,⟨0,0⟩⟩ (constant 1) 3).isSome = false := by decide +kernel
+
+noncomputable def adaptive (e : Engine ℚ Id) (target : ℚ) (depth : ℕ) :
+    Option (ℚ × ℚ) := Id.run do
+  let some r := AdaptiveGradient.run e ⟨⟨1,1⟩,⟨2,2⟩⟩
+    ⟨⟨1-target,1-target⟩,⟨2-target,2-target⟩⟩ depth | return none
+  return some (r.lo,r.hi)
+
+theorem adaptive_depths :
+    adaptive engine (13/4) 0 = weight 1 2 0 0 ∧
+    adaptive engine (13/4) 1 = weight 1 2 0 1 ∧
+    adaptive engine (13/4) 2 = some (-43/16,-9/4) ∧
+    adaptive engine (13/4) 3 = some (-169/64,-9/4) ∧
+    adaptive engine 3 8 = some (-9/4,-2) := by decide +kernel
+
+/-- A failed chord on the right must keep the parent bound for that half.
+Another level can still make progress on the same half. -/
+noncomputable def missingRight : Engine ℚ Id := { engine with sub := failing.sub }
+
+theorem local_failure :
+    adaptive missingRight 4 2 = some (-17/4,-3) ∧
+    adaptive missingRight 4 3 = some (-257/64,-3) ∧
+    adaptive noProducts 4 2 = none := by decide +kernel
+
+/-- An over-wide sample range can stop a branch, but cannot replace its
+certified enclosure. A missing midpoint also leaves the parent intact. -/
+noncomputable def stopped (sample : Option (Bounds ℚ)) : ℚ × ℚ :=
+  let r := AdaptiveGradient.walk noProducts 5 (constant 1) (constant 2) ⟨1,3⟩ sample
+  (r.lo,r.hi)
+
+theorem keep_parent :
+    stopped (some ⟨-5,5⟩) = (1,3) ∧ stopped none = (1,3) := by decide +kernel
 
 end GeneralizedIntervalArithmetic.DirectedGradientChecks
 
