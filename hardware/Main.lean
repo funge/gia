@@ -987,15 +987,20 @@ private def coordinates (n h k : Nat) : List (GradientLine.Coord n h k) :=
     (List.finRange h).map (.weight₂ l ·) ++ [.bias₂ l, .output l]
   first ++ second ++ [.bias]
 
-/-- Stop when the full gradient certifies locally. Otherwise split the
-widest splittable coordinate. An overflowing width takes priority. -/
+/-- Called only on validated finite data. These integers affect scheduling
+and witness locations only, never enclosures or sign certificates. -/
+private def units (x : Float) : Int := (Binary64.units x.toBits.toNat).getD 0
+
+/-- Both strategies stop when the full gradient certifies locally. The
+baseline splits by directed width, giving overflow priority. -/
 private def boxPlan {n h k : Nat} (ops : DirectedGradient.Engine Float IO) (tol : Float)
-    (X : GradientBox.Box Float n)
+    (hint : Option (Vector GradientBox.Influence n)) (X : GradientBox.Box Float n)
     (current : Option (GradientBox.Table Float (GradientLine.Coord n h k))) :
     IO (Option (Fin n)) := do
   if let some G := current then
     if ← (coordinates n h k).allM (fun q => GradientBox.certified ops tol (G q)) then
       return none
+  if let some f := hint then return ← GradientBox.choose ops units f X
   let mut best := none
   let mut width := 0.0
   for i in List.finRange n do
@@ -1007,7 +1012,7 @@ private def boxPlan {n h k : Nat} (ops : DirectedGradient.Engine Float IO) (tol 
         best := some i
   return best
 
-private def boxGradient {n h k : Nat} (depth : Nat) (counter : IO.Ref Nat)
+private def boxGradient {n h k : Nat} (guided : Bool) (depth : Nat) (counter : IO.Ref Nat)
     (tol : Float) (flags : IO.Ref (List Bool))
     (W : Fin h → Fin n → Float) (b : Fin h → Float) (U : Fin k → Fin h → Float)
     (d v : Fin k → Float) (c : Float) (X : Fin n → Bounds Float) (t : Float) :
@@ -1016,7 +1021,15 @@ private def boxGradient {n h k : Nat} (depth : Nat) (counter : IO.Ref Nat)
       validLayer W b && validParams U d v c do return none
   let ops := counted counter
   let eval := GradientBox.evaluate ops W b U d v c t
-  let some G ← GradientBox.walk ops eval (boxPlan ops tol) depth X | return none
+  let hint := if guided then
+      some (GradientBox.influences (2^1074) (fun i => units (X i).lo)
+        (fun j i => units (W j i)) (fun j => units (b j))
+        (fun l j => units (U l j)) (fun l => units (d l)) (fun l => units (v l)))
+    else none
+  let sides := match hint with
+    | none => GradientBox.standard n
+    | some f => GradientBox.guided (fun i => decide (0 < f[i].slope))
+  let some G ← GradientBox.walkWith ops sides eval (boxPlan ops tol hint) depth X | return none
   let mut result := []
   for q in coordinates n h k do
     let cell := G q
@@ -1059,12 +1072,13 @@ private def entries {n h : Nat} (r : Fin h → DirectedBackpropProgram.Row Float
     (List.finRange n).map (r j).dw ++ [(r j).db, (r j).dv]) ++ [dc]
 
 inductive Request where
-  | forward | backprop | batchSum | batchMean | twoHidden | refine | uniformCount | adaptive | certify | box
+  | forward | backprop | batchSum | batchMean | twoHidden | refine | uniformCount | adaptive | certify | box | guidedBox
   deriving BEq
 
 /-- Qualification protocol; dimension limits apply only to this test client. -/
 def serve (request : Request) : IO Unit := do
-  let withTolerance := request == .certify || request == .box
+  let isBox := request == .box || request == .guidedBox
+  let withTolerance := request == .certify || isBox
   let profile := request == .adaptive || request == .uniformCount || withTolerance
   let refining := request == .refine || profile
   let deep := request == .twoHidden || refining
@@ -1123,10 +1137,10 @@ def serve (request : Request) : IO Unit := do
       let U := fun (l : Fin size) (j : Fin h) => a[u0+l.val*h+j.val]!
       let d := fun (l : Fin size) => a[d0+l.val]!
       let V := fun (l : Fin size) => a[d0+size+l.val]!
-      if request == .box then do
+      if isBox then do
         let some (tol,flags) := certify | throw (IO.userError "missing box tolerance")
         let some count := counter | throw (IO.userError "missing box counter")
-        boxGradient depth count tol flags W b U d V c (X 0) (t 0)
+        boxGradient (request == .guidedBox) depth count tol flags W b U d V c (X 0) (t 0)
       else if refining then
         refined depth (request == .adaptive) counter certify W b U d V c (X 0) (t 0)
       else
@@ -1158,6 +1172,7 @@ def serve (request : Request) : IO Unit := do
       | .adaptive => "ADAPTIVE"
       | .certify => "CERTIFY"
       | .box => "BOX"
+      | .guidedBox => "GUIDED_BOX"
     let suffix ← match counter with
       | none => pure ""
       | some ref => pure s!" {← ref.get}"
@@ -1174,6 +1189,7 @@ def main (args : List String) : IO Unit := do
   if args == ["--dot"] then DotNative.serve
   else if args == ["--relu"] then ReluNative.serve .forward
   else if args == ["--backprop"] then ReluNative.serve .backprop
+  else if args == ["--box-guided"] then ReluNative.serve .guidedBox
   else if args == ["--box"] then ReluNative.serve .box
   else if args == ["--certify"] then ReluNative.serve .certify
   else if args == ["--adaptive"] then ReluNative.serve .adaptive

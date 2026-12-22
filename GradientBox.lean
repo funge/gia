@@ -11,6 +11,91 @@ variable {F Q : Type} {n h k : ℕ} {decode : F → Option ℝ} {e : Engine F Id
   {X Y Z : Box F n} {i : Fin n} {v : F} {P L R : Table F Q}
   {f : (Fin n → ℝ) → Q → ℝ} {ok : (Fin n → ℝ) → Prop}
 
+section Residual
+open ReluBackprop (mask)
+open ReluTwoHidden (firstActivation firstPreactivation secondPreactivation)
+open ReluNetworkInference (relu)
+
+private theorem pull (W : Fin h → Fin n → ℝ) (b g a : Fin h → ℝ)
+    (x y : Fin n → ℝ)
+    (hx : ∀ j, mask (LinearModelInference.predict (W j) (b j) x) = g j)
+    (hy : ∀ j, mask (LinearModelInference.predict (W j) (b j) y) = g j) :
+    (∑ j, a j * (relu (LinearModelInference.predict (W j) (b j) x) -
+      relu (LinearModelInference.predict (W j) (b j) y))) =
+      ∑ i, (∑ j, W j i * (g j * a j)) * (x i - y i) := by
+  have act (z : ℝ) : relu z = mask z * z := by
+    by_cases hp : 0 < z
+    · simp [relu, mask, hp, max_eq_right hp.le]
+    · simp [relu, mask, hp, max_eq_left (not_lt.mp hp)]
+  simp only [act, hx, hy, ← mul_sub]
+  simp only [LinearModelInference.predict, IntervalDotProduct.dot,
+    add_sub_add_right_eq_sub, ← Finset.sum_sub_distrib, Finset.mul_sum, Finset.sum_mul]
+  rw [Finset.sum_comm]
+  apply Finset.sum_congr rfl
+  intro i _
+  apply Finset.sum_congr rfl
+  intro j _
+  ring
+
+noncomputable def sensitivity (p : Params n h k) (g : Fin h → ℝ) (r : Fin k → ℝ)
+    (i : Fin n) : ℝ :=
+  ∑ j, p.1.1 j i * (g j * ∑ l, p.2.1 l j * (r l * p.2.2.2.1 l))
+
+def Masks (p : Params n h k) (g : Fin h → ℝ) (r : Fin k → ℝ) (x : Fin n → ℝ) : Prop :=
+  (∀ j, mask (firstPreactivation p x j) = g j) ∧
+  (∀ l, mask (secondPreactivation p x l) = r l)
+
+theorem predict_difference {p : Params n h k} {g : Fin h → ℝ} {r : Fin k → ℝ}
+    {x y : Fin n → ℝ} (hx : Masks p g r x) (hy : Masks p g r y) :
+    ReluTwoHidden.predict p x - ReluTwoHidden.predict p y =
+      ∑ i, sensitivity p g r i * (x i - y i) := by
+  have h₂ := pull p.2.1 p.2.2.1 r p.2.2.2.1 (firstActivation p x) (firstActivation p y) hx.2 hy.2
+  have h₁ := pull p.1.1 p.1.2 g (fun j => ∑ l, p.2.1 l j * (r l * p.2.2.2.1 l)) x y hx.1 hy.1
+  rw [← show _ = ∑ i, sensitivity p g r i * (x i - y i) from h₁]
+  change _ = ∑ j, _ * (firstActivation p x j - firstActivation p y j)
+  rw [← h₂]
+  simp only [ReluTwoHidden.predict, ReluBackprop.predict, ReluBackprop.preactivation,
+    LinearModelInference.predict, IntervalDotProduct.dot, add_sub_add_right_eq_sub,
+    ← Finset.sum_sub_distrib, mul_sub]
+
+/-- The two signed corners attain the exact residual extrema on a fixed-mask
+box. Other gradient entries can have extrema in the interior of an edge. -/
+theorem residual_extrema (p : Params n h k) (g : Fin h → ℝ) (r : Fin k → ℝ)
+    (t : ℝ) {lo hi x : Fin n → ℝ} (hx : ∀ i, x i ∈ Set.Icc (lo i) (hi i))
+    (hs : ∀ z, (∀ i, z i ∈ Set.Icc (lo i) (hi i)) → Masks p g r z) :
+    let a := fun i => if 0 < sensitivity p g r i then lo i else hi i
+    let b := fun i => if 0 < sensitivity p g r i then hi i else lo i
+    ReluTwoHidden.predict p x - t ∈
+      Set.Icc (ReluTwoHidden.predict p a - t) (ReluTwoHidden.predict p b - t) := by
+  intro a b
+  have ha := hs a fun i => by
+    have h := (hx i).1.trans (hx i).2
+    unfold a
+    split <;> simp [h]
+  have hb := hs b fun i => by
+    have h := (hx i).1.trans (hx i).2
+    unfold b
+    split <;> simp [h]
+  constructor
+  · apply sub_le_sub_right
+    rw [← sub_nonneg, predict_difference (hs x hx) ha]
+    apply Finset.sum_nonneg
+    intro i _
+    unfold a
+    split
+    · exact mul_nonneg (by positivity) (sub_nonneg.mpr (hx i).1)
+    · exact mul_nonneg_of_nonpos_of_nonpos (le_of_not_gt (by assumption)) (sub_nonpos.mpr (hx i).2)
+  · apply sub_le_sub_right
+    rw [← sub_nonneg, predict_difference hb (hs x hx)]
+    apply Finset.sum_nonneg
+    intro i _
+    unfold b
+    split
+    · exact mul_nonneg (by positivity) (sub_nonneg.mpr (hx i).2)
+    · exact mul_nonneg_of_nonpos_of_nonpos (le_of_not_gt (by assumption)) (sub_nonpos.mpr (hx i).1)
+
+end Residual
+
 def domain (decode : F → Option ℝ) (X : Box F n) : Set (Fin n → ℝ) :=
   {x | ∀ i, Contains decode (X i) (x i)}
 
@@ -143,8 +228,26 @@ private theorem corner (hx : (domain decode X).Nonempty) (side : Fin n → Bool)
   choose z hz using ex
   exact ⟨z,fun i => (hz i).1,fun i => (hz i).2⟩
 
+variable {sides : Corners n}
+
+private theorem gather_sound (s : Valid decode e) (se : EvalSound decode ok f eval)
+    (hx : (domain decode X).Nonempty) (q : Q) {l u : ℝ}
+    (h : ∀ x ∈ domain decode X, f x q ∈ Set.Icc l u)
+    (w : Q → Witness F) (hw : Evidence decode (w q) l u) :
+    Evidence decode ((gather e eval X sides w) q) l u := by
+  induction sides generalizing w with
+  | nil => exact hw
+  | cons side rest ih =>
+    simp only [gather, Bind.bind]
+    apply ih
+    cases hY : eval (cornerAt X side) with
+    | none => exact hw
+    | some H =>
+      obtain ⟨z,hz,hz'⟩ := corner hx side
+      exact pool_sound s hw (evidence_of_mem ((se _ H hY z hz').2 q) (h z hz))
+
 theorem assess_sound (s : Valid decode e) (se : EvalSound decode ok f eval)
-    (hx : (domain decode X).Nonempty) (hr : assess e eval X = some P) :
+    (hx : (domain decode X).Nonempty) (hr : assess e eval X sides = some P) :
     Sound decode ok f X P := by
   simp only [assess,Bind.bind,Pure.pure] at hr
   split at hr <;> try contradiction
@@ -152,20 +255,9 @@ theorem assess_sound (s : Valid decode e) (se : EvalSound decode ok f eval)
   cases Option.some.inj hr
   refine ⟨fun x h => (se X G hG x h).1,fun x h => (se X G hG x h).2,?_⟩
   intro q l u h
-  have aux {Y : Box F n} {w : Witness F} (hw : Evidence decode w l u)
-      (hy : ∃ z ∈ domain decode X, z ∈ domain decode Y) :
-      Evidence decode (observe e w q (eval Y)) l u := by
-    cases hY : eval Y with
-    | none => exact hw
-    | some H =>
-      obtain ⟨z,hz,hz'⟩ := hy
-      exact pool_sound s hw (evidence_of_mem ((se Y H hY z hz').2 q) (h z hz))
   have ⟨x,hx'⟩ := hx
-  have hw := evidence_of_mem ((se X G hG x hx').2 q) (h x hx')
-  have h0 := aux (aux hw (corner hx (fun _ => false))) (corner hx (fun _ => true))
-  split
-  · exact aux (aux h0 (corner hx (fun i => i.val % 2 == 0))) (corner hx (fun i => i.val % 2 == 1))
-  · exact h0
+  exact gather_sound (sides := sides) s se hx q h (fun r => ⟨(G r).hi,(G r).lo⟩)
+    (evidence_of_mem ((se X G hG x hx').2 q) (h x hx'))
 
 private theorem meet_region (s : Valid decode e) {p r : Cell F} {x : ℝ}
     (hp : Contains decode p.box x) (hr : Contains decode r.box x) :
@@ -235,12 +327,12 @@ private theorem merge_sound (s : Valid decode e) (hy : (domain decode Y).Nonempt
 
 theorem walk_sound (s : Valid decode e) (se : EvalSound decode ok f eval)
     (hx : (domain decode X).Nonempty) (d : ℕ) :
-    Safe decode ok f X (walk e eval plan d X) := by
+    Safe decode ok f X (walkWith e sides eval plan d X) := by
   induction d generalizing X with
   | zero => exact fun _ h => assess_sound s se hx h
   | succ d ih =>
-    have base : Safe decode ok f X (assess e eval X) := fun _ h => assess_sound s se hx h
-    simp only [walk,Bind.bind,Pure.pure]
+    have base : Safe decode ok f X (assess e eval X sides) := fun _ h => assess_sound s se hx h
+    simp only [walkWith,Bind.bind,Pure.pure]
     split
     · rename_i i _
       split
@@ -357,27 +449,27 @@ private theorem merge_mono (s : Valid decode e) (hy : (domain decode Y).Nonempty
 
 theorem nested (s : Valid decode e) (se : EvalSound decode ok f eval)
     (hx : (domain decode X).Nonempty) (d : ℕ) :
-    Improves decode (walk e eval plan d X) (walk e eval plan (d+1) X) := by
+    Improves decode (walkWith e sides eval plan d X) (walkWith e sides eval plan (d+1) X) := by
   induction d generalizing X with
   | zero =>
-    simp only [walk,Bind.bind,Pure.pure]
+    simp only [walkWith,Bind.bind,Pure.pure]
     split
     · split
       · rename_i v hv
         obtain ⟨hy,hz,eq⟩ := split_domain s hx hv
-        exact merge_le s hy hz eq (walk_sound (plan := plan) s se hx 0)
-          (walk_sound (plan := plan) s se hy 0) (walk_sound (plan := plan) s se hz 0)
+        exact merge_le s hy hz eq (walk_sound (sides := sides) (plan := plan) s se hx 0)
+          (walk_sound (sides := sides) (plan := plan) s se hy 0) (walk_sound (sides := sides) (plan := plan) s se hz 0)
       · exact same _
     · exact same _
   | succ d ih =>
-    conv => rhs; rw [walk]
-    conv => lhs; rw [walk]
+    conv => rhs; rw [walkWith]
+    conv => lhs; rw [walkWith]
     simp only [Bind.bind,Pure.pure]
     split
     · split
       · rename_i v hv
         obtain ⟨hy,hz,eq⟩ := split_domain s hx hv
-        exact merge_mono s hy hz eq (walk_sound (plan := plan) s se hx 0)
+        exact merge_mono s hy hz eq (walk_sound (sides := sides) (plan := plan) s se hx 0)
           (walk_sound s se hy d) (walk_sound s se hz d) (walk_sound s se hy (d+1))
           (walk_sound s se hz (d+1)) (ih hy) (ih hz)
       · exact same _
@@ -421,7 +513,7 @@ theorem enclose_sound (s : Valid decode e)
     (hc : decode c = some p.2.2.2.2) (ht : decode T = some t)
     {plan : Box F n → Option (Table F (Coord n h k)) → Option (Fin n)}
     {cap : ℕ} {G : Table F (Coord n h k)}
-    (hr : walk e (evaluate e W b U d v c T) plan cap X = some G)
+    (hr : walkWith e sides (evaluate e W b U d v c T) plan cap X = some G)
     {tol : F} {ε : ℝ} (he : decode tol = some ε) (hn : 0 ≤ ε)
     {x : Fin n → ℝ} (hx : x ∈ domain decode X) :
     HasFDerivAt (loss x t) (pairing (gradient p x t)) p ∧
@@ -429,7 +521,7 @@ theorem enclose_sound (s : Valid decode e)
       (certified e tol (G q) = true → Accurate decode (G q).box
         ((fun y => q.get (gradient p y t)) '' domain decode X) ε) := by
   have se := network_sound s p t hw hb hu hd hv hc ht
-  have hG := walk_sound (plan := plan) s se ⟨x,hx⟩ cap G hr
+  have hG := walk_sound (sides := sides) (plan := plan) s se ⟨x,hx⟩ cap G hr
   exact ⟨hG.valid x hx,fun q => ⟨hG.bounds x hx q,accurate s he hn ⟨x,hx⟩ hG q⟩⟩
 
 end GeneralizedIntervalArithmetic.GradientBox
