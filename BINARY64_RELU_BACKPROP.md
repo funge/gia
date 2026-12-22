@@ -167,6 +167,11 @@ identical-activation example above. Lean proves containment and nesting
 for the directed algorithm. The geometric error bound applies to its
 exact rational reference.
 
+For independently varying coordinates, the [box client](GRADIENT_WIDTH.md#multidimensional-input-boxes)
+subdivides the full Cartesian product. It can recover a strict sign
+lost to interval dependency and returns one accuracy bit per coefficient.
+The bits compare the enclosure to the extrema over the entire box.
+
 ### Proved examples
 
 The [Lean fixture](tests/DirectedTwoHidden.lean) uses the shared program

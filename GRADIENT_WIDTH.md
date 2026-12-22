@@ -4,7 +4,8 @@ For one example and two hidden ReLU layers, vary the input along a line
 `X(t) = (1−t) X₀ + t X₁`, with `0 ≤ t ≤ 1`. All endpoints, weights, biases
 and the target are rational. This includes finite binary64 data after decoding.
 A point or a box with one varying coordinate fits directly. A diagonal
-through a larger box covers only that line.
+through a larger box covers only that line. For independent coordinates,
+see [multidimensional input boxes](#multidimensional-input-boxes).
 
 ## Where the width comes from
 
@@ -392,3 +393,103 @@ more than the earlier heuristic because an unresolved cell continues
 until the cap even when rounding has stalled progress. The precision
 claim is conditional on the existing arithmetic and decoding contracts.
 The native binary64 adapter is tested separately.
+
+## Multidimensional input boxes
+
+Suppose the residual is x − y on [1, 2]². Along the diagonal it vanishes.
+Over the whole square the output bias gradient ranges from −1 to 1.
+The first weight gradient x(x − y) ranges from −1 to 2. The ordinary
+interval product gives [−2, 2] because it can pair x = 2 with the
+residual at (1, 2). Splitting x once improves this to [−3/2, 2].
+Splitting y next gives the same answer. One more split along x gives
+[−5/4, 2]. All these numbers are exactly representable in binary64.
+
+### What Lean proves
+
+[GradientBox.enclose_sound](GradientBox.lean) covers one example with
+fixed parameters, two hidden ReLU layers and arbitrary finite input and
+hidden widths. Each coordinate varies independently over its closed
+interval. Under the existing decoding, comparison, sign and directed
+arithmetic contracts, success establishes the total parameter derivative
+of the half-squared loss at every real input in the box and encloses all
+six blocks of that gradient.
+
+For a coefficient with returned interval [L, U], let m and M be its
+infimum and supremum over the full box. A positive certificate proves
+
+    0 ≤ m − L ≤ ε     and     0 ≤ U − M ≤ ε.
+
+This bounds excess at each endpoint even when the true variation M − m
+is large. A zero bit leaves the accuracy open. If a complete enclosure
+is unavailable, the result is unknown.
+
+The [shared program](GradientBoxProgram.lean) builds one tree for the
+whole gradient. Each node runs the existing two-hidden-layer box pass.
+A successful pass gives outer bounds. Directed evaluations at the low
+and high corners and, in dimension two or higher, two alternating
+corners give evidence for the stopping test. A sample's upper bound
+bounds m from above, and its lower bound bounds M from below. Failed
+samples contribute nothing. The proof never assumes that a corner
+attains either extremum.
+
+A split uses one strictly interior representable word on both sides.
+`split_domain` proves that the two closed children cover their parent
+and share the cut face. When both succeed, the algorithm hulls their
+bounds and intersects with any successful parent. It also combines
+their evidence. When either fails, the algorithm keeps the parent,
+including an unknown parent. This prevents a partial cover from
+justifying a gradient over a box containing a ReLU kink.
+For a fixed deterministic split policy, `nested` proves that increasing
+the cap preserves success and can only narrow the intervals.
+
+### Binary64 checks
+
+The `--box` test client uses the `--certify` word layout. Each input pair
+now specifies an ordered lower and upper bound. A node stops if every
+coefficient certifies locally, the depth budget runs out, or no directed
+midpoint provides an interior word. Otherwise the client splits the
+widest eligible coordinate by upward-rounded width, preferring the first
+on ties or width overflow. The client limits widths to 64 and depth to
+eight. A full tree can grow exponentially with depth. There is no
+guarantee that a given tolerance will be reached.
+
+The [native tests](hardware/check_box.py) compare every result word and
+accuracy bit with an independent replay. For successful small examples
+they also check continuous extrema using exact rationals. Strict signs
+at all vertices fix each layer's masks in turn, since the preactivations
+are then affine. Each gradient coefficient is a product of two affine
+functions. On a face of dimension at least two, a line preserving one
+factor makes the product affine. An extremum can therefore be moved to
+the boundary, repeatedly, until it lies on an edge. The test checks
+endpoints and interior quadratic vertices on every edge. For instance,
+x(x − y − 1/2) has minimum −25/16 at (5/4, 2), missed by every corner.
+This edge enumeration belongs only to the test oracle.
+
+A second regression uses two copies of x + y on [1, 2]². Their difference
+plus 3/2 is strictly positive, but interval evaluation loses the sign.
+The whole box and the first two halves return unknown. All four quarters
+succeed, recovering the gradient over the full square. A true crossing
+of x − y + 1/2 remains unknown.
+
+### Limits of the stopping test
+
+On [−1, 1]⁴ with residual x₁ − x₂ − x₃ + x₄, the output bias interval
+[−4, 4] is already exact. All four initial samples give zero. Even at
+depth four the test leaves exactness unconfirmed. Better witnesses could
+save work here without changing the outer bound.
+
+At depth four on the three-dimensional fixture, tolerance 1/4 certified
+16 of 17 coefficients. The largest endpoint error over all 17 was about
+0.595. This is why the client emits a separate bit for each coefficient.
+The operation counts below include the network passes, corner evaluations,
+split selection and accuracy checks through the interval engine.
+
+| Absolute tolerance | Certified coefficients | Interval operations |
+| ---: | ---: | ---: |
+| 0 | 4/17 | 7,693 |
+| 1/4 | 16/17 | 6,520 |
+| 32 | 17/17 | 292 |
+
+These measurements exercise the compiled binary64 implementation.
+The proof assumes the arithmetic contracts and does not verify the
+native adapter or floating-point environment.

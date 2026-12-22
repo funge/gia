@@ -1,3 +1,4 @@
+import GradientBoxProgram
 import CertifiedGradientProgram
 import AdaptiveGradientProgram
 import DirectedGradientProgram
@@ -972,12 +973,57 @@ private def engine : DirectedGradient.Engine Float IO where
   lt := finiteLt
   cert := DirectedTwoHiddenProgram.binary64 (fun a => a.toBits.toNat)
 
-/-- Count interval operations during coefficient refinement only. -/
+/-- Count the interval operations sent through this engine. -/
 private def counted (counter : IO.Ref Nat) : DirectedGradient.Engine Float IO :=
   let wrap := fun (op : Bounds Float → Bounds Float → IO (Option (Bounds Float))) a b => do
     counter.modify (· + 1)
     op a b
   { engine with add := wrap add, sub := wrap subtract, mul := wrap multiply }
+
+private def coordinates (n h k : Nat) : List (GradientLine.Coord n h k) :=
+  let first : List (GradientLine.Coord n h k) := (List.finRange h).flatMap fun j =>
+    (List.finRange n).map (.weight₁ j ·) ++ [.bias₁ j]
+  let second : List (GradientLine.Coord n h k) := (List.finRange k).flatMap fun l =>
+    (List.finRange h).map (.weight₂ l ·) ++ [.bias₂ l, .output l]
+  first ++ second ++ [.bias]
+
+/-- Stop when the full gradient certifies locally. Otherwise split the
+widest splittable coordinate. An overflowing width takes priority. -/
+private def boxPlan {n h k : Nat} (ops : DirectedGradient.Engine Float IO) (tol : Float)
+    (X : GradientBox.Box Float n)
+    (current : Option (GradientBox.Table Float (GradientLine.Coord n h k))) :
+    IO (Option (Fin n)) := do
+  if let some G := current then
+    if ← (coordinates n h k).allM (fun q => GradientBox.certified ops tol (G q)) then
+      return none
+  let mut best := none
+  let mut width := 0.0
+  for i in List.finRange n do
+    let B := X i
+    if finiteLt B.lo B.hi && (← GradientBox.cut ops B).isSome then
+      let some w ← ops.sub (point B.hi) (point B.lo) | return some i
+      if finiteLt width w.hi then
+        width := w.hi
+        best := some i
+  return best
+
+private def boxGradient {n h k : Nat} (depth : Nat) (counter : IO.Ref Nat)
+    (tol : Float) (flags : IO.Ref (List Bool))
+    (W : Fin h → Fin n → Float) (b : Fin h → Float) (U : Fin k → Fin h → Float)
+    (d v : Fin k → Float) (c : Float) (X : Fin n → Bounds Float) (t : Float) :
+    IO (Option (List (Bounds Float))) := do
+  unless tol.isFinite && !finiteLt tol 0.0 && t.isFinite && validBox X &&
+      validLayer W b && validParams U d v c do return none
+  let ops := counted counter
+  let eval := GradientBox.evaluate ops W b U d v c t
+  let some G ← GradientBox.walk ops eval (boxPlan ops tol) depth X | return none
+  let mut result := []
+  for q in coordinates n h k do
+    let cell := G q
+    let ok ← GradientBox.certified ops tol cell
+    flags.modify (ok :: ·)
+    result := cell.box :: result
+  return some result.reverse
 
 /-- Each input pair gives the values at t=0 and t=1, in either order.
 The output order matches --two-hidden. -/
@@ -992,14 +1038,9 @@ def refined {n h k : Nat} (depth : Nat) (adaptive : Bool) (counter : Option (IO.
     unless tol.isFinite && !finiteLt tol 0.0 do return none
   let line := fun i => (⟨point (X i).lo, point (X i).hi⟩ : HardwareAffine.Form Float)
   let some G ← DirectedGradient.factors engine W b U d v c line t | return none
-  let first : List (GradientLine.Coord n h k) := (List.finRange h).flatMap fun j =>
-    (List.finRange n).map (.weight₁ j ·) ++ [.bias₁ j]
-  let second : List (GradientLine.Coord n h k) := (List.finRange k).flatMap fun l =>
-    (List.finRange h).map (.weight₂ l ·) ++ [.bias₂ l, .output l]
   let ops := (counter.map counted).getD engine
   let mut result := []
-  let coords : List (GradientLine.Coord n h k) := first ++ second ++ [.bias]
-  for q in coords do
+  for q in coordinates n h k do
     let (I,J) := G q
     match certify with
     | some (tol,flags) =>
@@ -1018,12 +1059,13 @@ private def entries {n h : Nat} (r : Fin h → DirectedBackpropProgram.Row Float
     (List.finRange n).map (r j).dw ++ [(r j).db, (r j).dv]) ++ [dc]
 
 inductive Request where
-  | forward | backprop | batchSum | batchMean | twoHidden | refine | uniformCount | adaptive | certify
+  | forward | backprop | batchSum | batchMean | twoHidden | refine | uniformCount | adaptive | certify | box
   deriving BEq
 
 /-- Qualification protocol; dimension limits apply only to this test client. -/
 def serve (request : Request) : IO Unit := do
-  let profile := request == .adaptive || request == .uniformCount || request == .certify
+  let withTolerance := request == .certify || request == .box
+  let profile := request == .adaptive || request == .uniformCount || withTolerance
   let refining := request == .refine || profile
   let deep := request == .twoHidden || refining
   let gradients := request != .forward
@@ -1049,7 +1091,7 @@ def serve (request : Request) : IO Unit := do
       unless depth ≤ 8 do throw (IO.userError "refinement depth exceeds test limit")
       pure (depth, rest)
     else pure (0, words)
-    let (certify, words) ← if request == .certify then do
+    let (certify, words) ← if withTolerance then do
       let raw :: rest := words | throw (IO.userError "missing absolute tolerance")
       let tol ← DotNative.parseWord raw
       let flags ← IO.mkRef ([] : List Bool)
@@ -1081,7 +1123,11 @@ def serve (request : Request) : IO Unit := do
       let U := fun (l : Fin size) (j : Fin h) => a[u0+l.val*h+j.val]!
       let d := fun (l : Fin size) => a[d0+l.val]!
       let V := fun (l : Fin size) => a[d0+size+l.val]!
-      if refining then
+      if request == .box then do
+        let some (tol,flags) := certify | throw (IO.userError "missing box tolerance")
+        let some count := counter | throw (IO.userError "missing box counter")
+        boxGradient depth count tol flags W b U d V c (X 0) (t 0)
+      else if refining then
         refined depth (request == .adaptive) counter certify W b U d V c (X 0) (t 0)
       else
         let g ← twoHidden W b U d V c (X 0) (t 0)
@@ -1111,6 +1157,7 @@ def serve (request : Request) : IO Unit := do
       | .refine | .uniformCount => "REFINE"
       | .adaptive => "ADAPTIVE"
       | .certify => "CERTIFY"
+      | .box => "BOX"
     let suffix ← match counter with
       | none => pure ""
       | some ref => pure s!" {← ref.get}"
@@ -1127,6 +1174,7 @@ def main (args : List String) : IO Unit := do
   if args == ["--dot"] then DotNative.serve
   else if args == ["--relu"] then ReluNative.serve .forward
   else if args == ["--backprop"] then ReluNative.serve .backprop
+  else if args == ["--box"] then ReluNative.serve .box
   else if args == ["--certify"] then ReluNative.serve .certify
   else if args == ["--adaptive"] then ReluNative.serve .adaptive
   else if args == ["--refine-count"] then ReluNative.serve .uniformCount

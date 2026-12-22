@@ -705,3 +705,9 @@ name = "CertifiedGradientProgram"
 
 [[lean_lib]]
 name = "CertifiedGradient"
+
+[[lean_lib]]
+name = "GradientBoxProgram"
+
+[[lean_lib]]
+name = "GradientBox"
