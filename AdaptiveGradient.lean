@@ -14,7 +14,7 @@ def Encloses (decode : F → Option ℝ) (P : Bounds F) (a b : QAffine) : Prop :
 
 def region (decode : F → Option ℝ) (P : Bounds F) := {x | Contains decode P x}
 
-private theorem tighten_spec (s : Valid decode e) (ha : Covers decode I a)
+theorem tighten_spec (s : Valid decode e) (ha : Covers decode I a)
     (hb : Covers decode J b) (hp : Encloses decode P a b) :
     Encloses decode (tighten e I J P) a b ∧
     region decode (tighten e I J P) ⊆ region decode P := by
@@ -36,7 +36,7 @@ private theorem tighten_spec (s : Valid decode e) (ha : Covers decode I a)
       cases Option.some.inj ((s.ops.mn _ _ _ _ hu hv).symm.trans ej)
       exact ⟨_,_,hl,hu,(le_max_left _ _).trans hx.1,hx.2.trans (min_le_left _ _)⟩
 
-private theorem hull_least (s : Valid decode e) {x y : ℝ}
+theorem hull_least (s : Valid decode e) {x y : ℝ}
     (hx : Contains decode P x) (hy : Contains decode Q y)
     (hP : region decode P ⊆ region decode R) (hQ : region decode Q ⊆ region decode R) :
     region decode (hull e.mn e.mx ⟨P,Q⟩) ⊆ region decode R := by
@@ -57,11 +57,13 @@ private theorem hull_least (s : Valid decode e) {x y : ℝ}
   cases Option.some.inj ((s.ops.mx _ _ _ _ hu hv).symm.trans ej)
   exact ⟨_,_,ha,hb,(le_min al ar.1).trans hz.1,hz.2.trans (max_le ub.2 vb.2)⟩
 
-private def left (a : QAffine) : QAffine := ⟨a.atZero,mid a⟩
-private def right (a : QAffine) : QAffine := ⟨mid a,a.atOne⟩
+def left (a : QAffine) : QAffine := ⟨a.atZero,mid a⟩
+def right (a : QAffine) : QAffine := ⟨mid a,a.atOne⟩
 
-private theorem restrict (hp : Encloses decode P a b) :
-    Encloses decode P (left a) (left b) ∧ Encloses decode P (right a) (right b) := by
+theorem restrict_values {pred : ℝ → Prop}
+    (hp : ∀ t ∈ Set.Icc (0:ℝ) 1, pred (a.value t * b.value t)) :
+    (∀ t ∈ Set.Icc (0:ℝ) 1, pred ((left a).value t * (left b).value t)) ∧
+    (∀ t ∈ Set.Icc (0:ℝ) 1, pred ((right a).value t * (right b).value t)) := by
   constructor
   · rintro t ⟨hl,hu⟩
     have eq (q : QAffine) : (left q).value t = q.value (t/2) := by
@@ -75,6 +77,10 @@ private theorem restrict (hp : Encloses decode P a b) :
       ring
     rw [eq,eq]
     exact hp _ ⟨by linarith,by linarith⟩
+
+theorem restrict (hp : Encloses decode P a b) :
+    Encloses decode P (left a) (left b) ∧ Encloses decode P (right a) (right b) :=
+  restrict_values (pred := Contains decode P) hp
 
 private theorem cut_sound (s : Valid decode e) (ha : Covers decode I a)
     (hb : Covers decode J b) (hc : bisect e I J P S = some C) :
@@ -122,7 +128,7 @@ theorem walk_sound (s : Valid decode e) (ha : Covers decode I a)
       exact halves_sound s.ops (a := a) (b := b) (ih (S := C.samples) l m hl.1)
         (ih (S := C.samples) r n hr.1)
 
-private theorem hull_mono (s : Valid decode e) {P' Q' : Bounds F} {x y : ℝ}
+theorem hull_mono (s : Valid decode e) {P' Q' : Bounds F} {x y : ℝ}
     (hx : Contains decode P x) (hy : Contains decode Q y)
     (hp : region decode P ⊆ region decode P') (hq : region decode Q ⊆ region decode Q') :
     region decode (hull e.mn e.mx ⟨P,Q⟩) ⊆ region decode (hull e.mn e.mx ⟨P',Q'⟩) :=

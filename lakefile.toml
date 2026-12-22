@@ -699,3 +699,9 @@ name = "AdaptiveGradientProgram"
 
 [[lean_lib]]
 name = "AdaptiveGradient"
+
+[[lean_lib]]
+name = "CertifiedGradientProgram"
+
+[[lean_lib]]
+name = "CertifiedGradient"
