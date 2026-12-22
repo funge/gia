@@ -678,3 +678,18 @@ name = "GradientProduct"
 
 [[lean_lib]]
 name = "GradientLine"
+
+[[lean_lib]]
+name = "GradientCoord"
+
+[[lean_lib]]
+name = "DirectedRefinementProgram"
+
+[[lean_lib]]
+name = "DirectedRefinement"
+
+[[lean_lib]]
+name = "DirectedGradientProgram"
+
+[[lean_lib]]
+name = "DirectedGradient"

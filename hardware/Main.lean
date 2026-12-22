@@ -1,3 +1,4 @@
+import DirectedGradientProgram
 import DirectedTwoHiddenProgram
 import DirectedBatchProgram
 import ExactSignProgram
@@ -956,17 +957,53 @@ def twoHidden {n h k : Nat}
   DirectedTwoHiddenProgram.run add multiply subtract chooseMax finiteLt 0.0
     (DirectedTwoHiddenProgram.binary64 (fun a => a.toBits.toNat)) W b U d v c X t
 
+private def engine : DirectedGradient.Engine Float IO where
+  add := add
+  sub := subtract
+  mul := multiply
+  mn := chooseMin
+  mx := chooseMax
+  half := point 0.5
+  bubble := ⟨0.0,0.25⟩
+  zero := 0.0
+  one := 1.0
+  lt := finiteLt
+  cert := DirectedTwoHiddenProgram.binary64 (fun a => a.toBits.toNat)
+
+/-- Each input pair gives the values at t=0 and t=1, in either order.
+The output order matches --two-hidden. -/
+def refined {n h k : Nat} (depth : Nat)
+    (W : Fin h → Fin n → Float) (b : Fin h → Float) (U : Fin k → Fin h → Float)
+    (d v : Fin k → Float) (c : Float) (X : Fin n → Bounds Float) (t : Float) :
+    IO (Option (List (Bounds Float))) := do
+  unless t.isFinite && validLayer W b && validParams U d v c &&
+      (List.finRange n).all (fun i => (X i).lo.isFinite && (X i).hi.isFinite) do return none
+  let line := fun i => (⟨point (X i).lo, point (X i).hi⟩ : HardwareAffine.Form Float)
+  let some G ← DirectedGradient.factors engine W b U d v c line t | return none
+  let first : List (GradientLine.Coord n h k) := (List.finRange h).flatMap fun j =>
+    (List.finRange n).map (.weight₁ j ·) ++ [.bias₁ j]
+  let second : List (GradientLine.Coord n h k) := (List.finRange k).flatMap fun l =>
+    (List.finRange h).map (.weight₂ l ·) ++ [.bias₂ l, .output l]
+  let mut result := []
+  let coords : List (GradientLine.Coord n h k) := first ++ second ++ [.bias]
+  for q in coords do
+    let (I,J) := G q
+    let some R ← DirectedGradient.enclose engine I J depth | return none
+    result := R :: result
+  return some result.reverse
+
 private def entries {n h : Nat} (r : Fin h → DirectedBackpropProgram.Row Float n)
     (dc : Bounds Float) : List (Bounds Float) :=
   ((List.finRange h).flatMap fun j =>
     (List.finRange n).map (r j).dw ++ [(r j).db, (r j).dv]) ++ [dc]
 
 inductive Request where
-  | forward | backprop | batchSum | batchMean | twoHidden
+  | forward | backprop | batchSum | batchMean | twoHidden | refine
   deriving BEq
 
 /-- Qualification protocol; dimension limits apply only to this test client. -/
 def serve (request : Request) : IO Unit := do
+  let deep := request == .twoHidden || request == .refine
   let gradients := request != .forward
   let batched := request == .batchSum || request == .batchMean
   let input ← IO.getStdin
@@ -979,13 +1016,19 @@ def serve (request : Request) : IO Unit := do
     let some mode := mode.toNat? | throw (IO.userError "invalid caller mode")
     let some n := ns.toNat? | throw (IO.userError "invalid input count")
     let some h := hs.toNat? | throw (IO.userError "invalid hidden count")
-    let (size, words) ← if batched || request == .twoHidden then do
+    let (size, words) ← if batched || deep then do
       let size :: rest := words | throw (IO.userError "missing size")
       let some k := size.toNat? | throw (IO.userError "invalid size")
       pure (k, rest)
     else pure (1, words)
+    let (depth, words) ← if request == .refine then do
+      let value :: rest := words | throw (IO.userError "missing refinement depth")
+      let some depth := value.toNat? | throw (IO.userError "invalid depth")
+      unless depth ≤ 8 do throw (IO.userError "refinement depth exceeds test limit")
+      pure (depth, rest)
+    else pure (0, words)
     let k := if batched then size else 1
-    let tailSize := if request == .twoHidden then h*size + 2*size else h
+    let tailSize := if deep then h*size + 2*size else h
     unless mode < 4 && n ≤ 64 && h ≤ 64 && k ≤ 256 && (batched || size ≤ 64) &&
         words.length == 2*n*k + n*h + h + tailSize + 1 + k*gradients.toNat do
       throw (IO.userError "invalid network request")
@@ -1003,17 +1046,20 @@ def serve (request : Request) : IO Unit := do
       let r := 2*(q*n + i.val)
       (⟨a[r]!, a[r+1]!⟩ : Bounds Float)
     let t := fun (q : Nat) => a[outputBias+1+q]!
-    let result ← if request == .twoHidden then do
+    let result ← if deep then do
       let u0 := withRows+h
       let d0 := u0+h*size
       let U := fun (l : Fin size) (j : Fin h) => a[u0+l.val*h+j.val]!
       let d := fun (l : Fin size) => a[d0+l.val]!
       let V := fun (l : Fin size) => a[d0+size+l.val]!
-      let g ← twoHidden W b U d V c (X 0) (t 0)
-      pure (g.map fun (first, r, dc) =>
-        let rows := (List.finRange h).flatMap fun j =>
-          (List.finRange n).map (first j).dw ++ [(first j).db]
-        rows ++ entries r dc)
+      if request == .refine then
+        refined depth W b U d V c (X 0) (t 0)
+      else
+        let g ← twoHidden W b U d V c (X 0) (t 0)
+        pure (g.map fun (first, r, dc) =>
+          let rows := (List.finRange h).flatMap fun j =>
+            (List.finRange n).map (first j).dw ++ [(first j).db]
+          rows ++ entries r dc)
     else if gradients then do
       let g ← if batched then
         batch (request == .batchMean) W b v c (fun q : Fin k => X q.val) (fun q => t q.val)
@@ -1033,6 +1079,7 @@ def serve (request : Request) : IO Unit := do
       | .batchSum => "BATCH_SUM"
       | .batchMean => "BATCH_MEAN"
       | .twoHidden => "TWO_HIDDEN"
+      | .refine => "REFINE"
     output.putStrLn s!"{tag} {rendered} restored {if denormal then "denormal" else "clean"}"
 
 end ReluNative
@@ -1041,6 +1088,7 @@ def main (args : List String) : IO Unit := do
   if args == ["--dot"] then DotNative.serve
   else if args == ["--relu"] then ReluNative.serve .forward
   else if args == ["--backprop"] then ReluNative.serve .backprop
+  else if args == ["--refine"] then ReluNative.serve .refine
   else if args == ["--two-hidden"] then ReluNative.serve .twoHidden
   else if args == ["--batch-sum"] then ReluNative.serve .batchSum
   else if args == ["--batch-mean"] then ReluNative.serve .batchMean

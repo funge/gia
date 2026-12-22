@@ -1,3 +1,4 @@
+import DirectedGradient
 import GradientLine
 import DirectedTwoHidden
 import ReluTwoHidden
@@ -2273,6 +2274,12 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.GradientLine.Line.factors_sound
 #audit_axioms GeneralizedIntervalArithmetic.GradientLine.Line.exact_range
 #audit_axioms GeneralizedIntervalArithmetic.GradientLine.Line.enclose_sound
+#audit_axioms GeneralizedIntervalArithmetic.DirectedRefinement.cover_sound
+#audit_axioms GeneralizedIntervalArithmetic.DirectedRefinement.refine_sound
+#audit_axioms GeneralizedIntervalArithmetic.DirectedRefinement.nested
+#audit_axioms GeneralizedIntervalArithmetic.DirectedGradient.factors_sound
+#audit_axioms GeneralizedIntervalArithmetic.DirectedGradient.nested
+#audit_axioms GeneralizedIntervalArithmetic.DirectedGradient.enclose_sound
 #audit_namespace GeneralizedIntervalArithmetic
 
 #audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.loop_encloses
