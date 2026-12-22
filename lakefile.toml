@@ -657,3 +657,6 @@ name = "DirectedBatchProgram"
 
 [[lean_lib]]
 name = "DirectedBatch"
+
+[[lean_lib]]
+name = "ReluTwoHidden"

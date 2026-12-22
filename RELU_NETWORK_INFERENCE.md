@@ -140,3 +140,49 @@ dc = -2
 
 The mean halves all four blocks. See [directed batch evaluation](BINARY64_RELU_BACKPROP.md#mini-batches)
 for the binary64 implementation and its contracts.
+
+## Exact backpropagation through two hidden layers
+
+[ReluTwoHidden.lean](ReluTwoHidden.lean) adds a ReLU layer in front of the
+existing one-hidden-layer network. For fixed input `x` and target `t`,
+`ReluTwoHidden.hasFDerivAt_loss` gives the total Fréchet derivative of
+half the squared prediction error. All six parameter blocks may vary
+simultaneously. The input and both hidden widths are arbitrary finite sizes.
+Every exact preactivation in both hidden layers must be nonzero.
+
+Write `W, b` for the first layer, `U, d` for the second, and `v, c` for
+the scalar output. Let `g₁` and `g₂` be the strict positive masks of
+`z₁` and `z₂`, and let ⊙ denote coordinatewise multiplication.
+
+```
+z₁ = W x + b       a₁ = ReLU(z₁)
+z₂ = U a₁ + d      a₂ = ReLU(z₂)
+e  = v · a₂ + c − t
+
+δ₂ = (e v) ⊙ g₂
+δ₁ = (Uᵀ δ₂) ⊙ g₁
+```
+
+| Layer | Weight gradient | Bias gradient |
+| --- | --- | --- |
+| First hidden | δ₁ xᵀ | δ₁ |
+| Second hidden | δ₂ a₁ᵀ | δ₂ |
+| Output | e a₂ | e |
+
+The key step is [ReluBackprop.hasFDerivAt_loss_comp](ReluBackprop.lean).
+It allows the input and parameters of the existing network to depend on
+the same variable. Besides the usual parameter derivative, it pairs
+`inputGradient` with the change in the input. Here the input is `a₁`,
+so the signal reaching neuron j is the sum of `U[l,j] δ₂[l]` over all l.
+`firstDelta_eq` shows exactly where the first mask applies. Holding the
+input fixed recovers the original single-example theorem.
+
+The [regression](tests/ReluTwoHidden.lean) uses widths 2 → 3 → 4 → 1.
+The prediction is −3 and the target is 2. The second-layer bias gradient
+is `(10, −15, 0, 0)`. The two active paths give `Uᵀ δ₂ = (40, 55, 5)`.
+The inactive first-layer neuron suppresses the middle contribution, leaving
+`δ₁ = (40, 0, 5)`. The fixture checks all six blocks, their action on an
+arbitrary perturbation, and a separate case with zero second-layer width.
+
+This theorem concerns exact real arithmetic for one example. The directed
+binary64 and mini-batch results above cover one hidden layer.
