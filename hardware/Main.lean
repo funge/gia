@@ -1,3 +1,4 @@
+import DirectedTwoHiddenProgram
 import DirectedBatchProgram
 import ExactSignProgram
 import DirectedBackpropProgram
@@ -894,14 +895,17 @@ end DotNative
 namespace ReluNative
 open GeneralizedIntervalArithmetic
 
-private def validParams {n h : Nat}
-    (W : Fin h → Fin n → Float) (b V : Fin h → Float) (c : Float) : Bool := Id.run do
-  unless c.isFinite do return false
+private def validLayer {n h : Nat} (W : Fin h → Fin n → Float) (b : Fin h → Float) :
+    Bool := Id.run do
   for j in List.finRange h do
-    unless (b j).isFinite && (V j).isFinite do return false
+    unless (b j).isFinite do return false
     for i in List.finRange n do
       unless (W j i).isFinite do return false
   return true
+
+private def validParams {n h : Nat}
+    (W : Fin h → Fin n → Float) (b V : Fin h → Float) (c : Float) : Bool :=
+  c.isFinite && validLayer W b && (List.finRange h).all (fun j => (V j).isFinite)
 
 private def validBox {n : Nat} (X : Fin n → Bounds Float) : Bool :=
   (List.finRange n).all (fun i => DotNative.valid (X i))
@@ -944,8 +948,21 @@ def batch {n h k : Nat} (average : Bool)
   if average then DirectedBatchProgram.mean add divide 0.0 1.0 sample
   else DirectedBatchProgram.sum add 0.0 sample
 
+def twoHidden {n h k : Nat}
+    (W : Fin h → Fin n → Float) (b : Fin h → Float) (U : Fin k → Fin h → Float)
+    (d v : Fin k → Float) (c : Float) (X : Fin n → Bounds Float) (t : Float) :
+    IO (Option (DirectedTwoHiddenProgram.Grad Float n h k)) := do
+  unless t.isFinite && validBox X && validLayer W b && validParams U d v c do return none
+  DirectedTwoHiddenProgram.run add multiply subtract chooseMax finiteLt 0.0
+    (DirectedTwoHiddenProgram.binary64 (fun a => a.toBits.toNat)) W b U d v c X t
+
+private def entries {n h : Nat} (r : Fin h → DirectedBackpropProgram.Row Float n)
+    (dc : Bounds Float) : List (Bounds Float) :=
+  ((List.finRange h).flatMap fun j =>
+    (List.finRange n).map (r j).dw ++ [(r j).db, (r j).dv]) ++ [dc]
+
 inductive Request where
-  | forward | backprop | batchSum | batchMean
+  | forward | backprop | batchSum | batchMean | twoHidden
   deriving BEq
 
 /-- Qualification protocol; dimension limits apply only to this test client. -/
@@ -962,13 +979,15 @@ def serve (request : Request) : IO Unit := do
     let some mode := mode.toNat? | throw (IO.userError "invalid caller mode")
     let some n := ns.toNat? | throw (IO.userError "invalid input count")
     let some h := hs.toNat? | throw (IO.userError "invalid hidden count")
-    let (k, words) ← if batched then do
-      let size :: rest := words | throw (IO.userError "missing batch size")
-      let some k := size.toNat? | throw (IO.userError "invalid batch size")
+    let (size, words) ← if batched || request == .twoHidden then do
+      let size :: rest := words | throw (IO.userError "missing size")
+      let some k := size.toNat? | throw (IO.userError "invalid size")
       pure (k, rest)
     else pure (1, words)
-    unless mode < 4 && n ≤ 64 && h ≤ 64 && k ≤ 256 &&
-        words.length == 2*n*k + n*h + 2*h + 1 + k*gradients.toNat do
+    let k := if batched then size else 1
+    let tailSize := if request == .twoHidden then h*size + 2*size else h
+    unless mode < 4 && n ≤ 64 && h ≤ 64 && k ≤ 256 && (batched || size ≤ 64) &&
+        words.length == 2*n*k + n*h + h + tailSize + 1 + k*gradients.toNat do
       throw (IO.userError "invalid network request")
     let a := (← words.mapM DotNative.parseWord).toArray
     let withInput := 2*n*k
@@ -978,19 +997,28 @@ def serve (request : Request) : IO Unit := do
     let W := fun (j : Fin h) (i : Fin n) => a[withInput + j.val*n + i.val]!
     let b := fun (j : Fin h) => a[withRows+j.val]!
     let v := fun (j : Fin h) => a[withRows+h+j.val]!
-    let c := a[withRows+2*h]!
+    let outputBias := withRows+h+tailSize
+    let c := a[outputBias]!
     let X := fun (q : Nat) (i : Fin n) =>
       let r := 2*(q*n + i.val)
       (⟨a[r]!, a[r+1]!⟩ : Bounds Float)
-    let t := fun (q : Nat) => a[withRows+2*h+1+q]!
-    let result ← if gradients then do
+    let t := fun (q : Nat) => a[outputBias+1+q]!
+    let result ← if request == .twoHidden then do
+      let u0 := withRows+h
+      let d0 := u0+h*size
+      let U := fun (l : Fin size) (j : Fin h) => a[u0+l.val*h+j.val]!
+      let d := fun (l : Fin size) => a[d0+l.val]!
+      let V := fun (l : Fin size) => a[d0+size+l.val]!
+      let g ← twoHidden W b U d V c (X 0) (t 0)
+      pure (g.map fun (first, r, dc) =>
+        let rows := (List.finRange h).flatMap fun j =>
+          (List.finRange n).map (first j).dw ++ [(first j).db]
+        rows ++ entries r dc)
+    else if gradients then do
       let g ← if batched then
         batch (request == .batchMean) W b v c (fun q : Fin k => X q.val) (fun q => t q.val)
       else backprop W b v c (X 0) (t 0)
-      pure (g.map fun (r, dc) =>
-        let entries := (List.finRange h).flatMap fun j =>
-          (List.finRange n).map (r j).dw ++ [(r j).db, (r j).dv]
-        entries ++ [dc])
+      pure (g.map fun (r, dc) => entries r dc)
     else do
       pure ((← forward W b v c (X 0)).map fun o => [o])
     unless (← DotNative.environmentEnd) do
@@ -1004,6 +1032,7 @@ def serve (request : Request) : IO Unit := do
       | .backprop => "BACKPROP"
       | .batchSum => "BATCH_SUM"
       | .batchMean => "BATCH_MEAN"
+      | .twoHidden => "TWO_HIDDEN"
     output.putStrLn s!"{tag} {rendered} restored {if denormal then "denormal" else "clean"}"
 
 end ReluNative
@@ -1012,6 +1041,7 @@ def main (args : List String) : IO Unit := do
   if args == ["--dot"] then DotNative.serve
   else if args == ["--relu"] then ReluNative.serve .forward
   else if args == ["--backprop"] then ReluNative.serve .backprop
+  else if args == ["--two-hidden"] then ReluNative.serve .twoHidden
   else if args == ["--batch-sum"] then ReluNative.serve .batchSum
   else if args == ["--batch-mean"] then ReluNative.serve .batchMean
   else

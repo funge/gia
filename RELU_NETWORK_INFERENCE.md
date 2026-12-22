@@ -184,5 +184,6 @@ The inactive first-layer neuron suppresses the middle contribution, leaving
 `δ₁ = (40, 0, 5)`. The fixture checks all six blocks, their action on an
 arbitrary perturbation, and a separate case with zero second-layer width.
 
-This theorem concerns exact real arithmetic for one example. The directed
-binary64 and mini-batch results above cover one hidden layer.
+This theorem concerns exact real arithmetic for one example. The
+[directed two-layer pass](BINARY64_RELU_BACKPROP.md#two-hidden-layers)
+encloses these six blocks. The mini-batch theorem covers one hidden layer.
