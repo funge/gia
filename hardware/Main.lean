@@ -1,3 +1,4 @@
+import DirectedBatchProgram
 import ExactSignProgram
 import DirectedBackpropProgram
 import DirectedReluProgram
@@ -893,17 +894,17 @@ end DotNative
 namespace ReluNative
 open GeneralizedIntervalArithmetic
 
-private def valid {n h : Nat}
-    (W : Fin h → Fin n → Float) (b V : Fin h → Float)
-    (c : Float) (X : Fin n → Bounds Float) : Bool := Id.run do
+private def validParams {n h : Nat}
+    (W : Fin h → Fin n → Float) (b V : Fin h → Float) (c : Float) : Bool := Id.run do
   unless c.isFinite do return false
-  for i in List.finRange n do
-    unless DotNative.valid (X i) do return false
   for j in List.finRange h do
     unless (b j).isFinite && (V j).isFinite do return false
     for i in List.finRange n do
       unless (W j i).isFinite do return false
   return true
+
+private def validBox {n : Nat} (X : Fin n → Bounds Float) : Bool :=
+  (List.finRange n).all (fun i => DotNative.valid (X i))
 
 private def point (w : Float) : Bounds Float := ⟨w,w⟩
 
@@ -912,22 +913,45 @@ and any uncertain arithmetic operation return none. -/
 def forward {n h : Nat}
     (W : Fin h → Fin n → Float) (b V : Fin h → Float)
     (c : Float) (X : Fin n → Bounds Float) : IO (Option (Bounds Float)) := do
-  unless valid W b V c X do return none
+  unless validParams W b V c && validBox X do return none
   DirectedReluProgram.run add multiply chooseMax 0.0
     (fun j i => point (W j i)) (fun j => point (b j)) (fun j => point (V j))
     (point c) X
 
 /-- One training example. Each row supplies dW, db and dv, followed by dc. -/
-def backprop {n h : Nat}
+private def backpropSample {n h : Nat}
     (W : Fin h → Fin n → Float) (b V : Fin h → Float)
     (c : Float) (X : Fin n → Bounds Float) (t : Float) :
     IO (Option ((Fin h → DirectedBackpropProgram.Row Float n) × Bounds Float)) := do
-  unless t.isFinite && valid W b V c X do return none
+  unless t.isFinite && validBox X do return none
   ExactSignProgram.run add multiply subtract chooseMax finiteLt 0.0
     (fun a => a.toBits.toNat) W b V c X t
 
+def backprop {n h : Nat}
+    (W : Fin h → Fin n → Float) (b V : Fin h → Float)
+    (c : Float) (X : Fin n → Bounds Float) (t : Float) :
+    IO (Option (DirectedBatchProgram.Grad Float n h)) := do
+  unless validParams W b V c do return none
+  backpropSample W b V c X t
+
+/-- The same parameters are used at every index. Check them even for an empty sum. -/
+def batch {n h k : Nat} (average : Bool)
+    (W : Fin h → Fin n → Float) (b V : Fin h → Float)
+    (c : Float) (X : Fin k → Fin n → Bounds Float) (t : Fin k → Float) :
+    IO (Option (DirectedBatchProgram.Grad Float n h)) := do
+  unless validParams W b V c do return none
+  let sample := fun i => backpropSample W b V c (X i) (t i)
+  if average then DirectedBatchProgram.mean add divide 0.0 1.0 sample
+  else DirectedBatchProgram.sum add 0.0 sample
+
+inductive Request where
+  | forward | backprop | batchSum | batchMean
+  deriving BEq
+
 /-- Qualification protocol; dimension limits apply only to this test client. -/
-def serve (gradients : Bool) : IO Unit := do
+def serve (request : Request) : IO Unit := do
+  let gradients := request != .forward
+  let batched := request == .batchSum || request == .batchMean
   let input ← IO.getStdin
   let output ← IO.getStdout
   repeat
@@ -938,10 +962,16 @@ def serve (gradients : Bool) : IO Unit := do
     let some mode := mode.toNat? | throw (IO.userError "invalid caller mode")
     let some n := ns.toNat? | throw (IO.userError "invalid input count")
     let some h := hs.toNat? | throw (IO.userError "invalid hidden count")
-    unless mode < 4 && n ≤ 64 && h ≤ 64 && words.length == 2*n + n*h + 2*h + 1 + gradients.toNat do
+    let (k, words) ← if batched then do
+      let size :: rest := words | throw (IO.userError "missing batch size")
+      let some k := size.toNat? | throw (IO.userError "invalid batch size")
+      pure (k, rest)
+    else pure (1, words)
+    unless mode < 4 && n ≤ 64 && h ≤ 64 && k ≤ 256 &&
+        words.length == 2*n*k + n*h + 2*h + 1 + k*gradients.toNat do
       throw (IO.userError "invalid network request")
     let a := (← words.mapM DotNative.parseWord).toArray
-    let withInput := 2*n
+    let withInput := 2*n*k
     let withRows := withInput + n*h
     unless (← DotNative.environmentBegin (UInt32.ofNat mode)) do
       throw (IO.userError "cannot set caller environment")
@@ -949,30 +979,41 @@ def serve (gradients : Bool) : IO Unit := do
     let b := fun (j : Fin h) => a[withRows+j.val]!
     let v := fun (j : Fin h) => a[withRows+h+j.val]!
     let c := a[withRows+2*h]!
-    let X := fun (i : Fin n) => (⟨a[2*i.val]!, a[2*i.val+1]!⟩ : Bounds Float)
+    let X := fun (q : Nat) (i : Fin n) =>
+      let r := 2*(q*n + i.val)
+      (⟨a[r]!, a[r+1]!⟩ : Bounds Float)
+    let t := fun (q : Nat) => a[withRows+2*h+1+q]!
     let result ← if gradients then do
-      let g ← backprop W b v c X a[withRows+2*h+1]!
+      let g ← if batched then
+        batch (request == .batchMean) W b v c (fun q : Fin k => X q.val) (fun q => t q.val)
+      else backprop W b v c (X 0) (t 0)
       pure (g.map fun (r, dc) =>
         let entries := (List.finRange h).flatMap fun j =>
           (List.finRange n).map (r j).dw ++ [(r j).db, (r j).dv]
         entries ++ [dc])
     else do
-      pure ((← forward W b v c X).map fun o => [o])
+      pure ((← forward W b v c (X 0)).map fun o => [o])
     unless (← DotNative.environmentEnd) do
       throw (IO.userError "network pass changed caller environment")
     let denormal ← DotNative.denormalChanged
     let rendered := match result with
       | none => "none"
       | some bs => String.intercalate "," (bs.map fun (b : Bounds Float) => s!"{b.lo.toBits}:{b.hi.toBits}")
-    let tag := if gradients then "BACKPROP" else "RELU"
+    let tag := match request with
+      | .forward => "RELU"
+      | .backprop => "BACKPROP"
+      | .batchSum => "BATCH_SUM"
+      | .batchMean => "BATCH_MEAN"
     output.putStrLn s!"{tag} {rendered} restored {if denormal then "denormal" else "clean"}"
 
 end ReluNative
 
 def main (args : List String) : IO Unit := do
   if args == ["--dot"] then DotNative.serve
-  else if args == ["--relu"] then ReluNative.serve false
-  else if args == ["--backprop"] then ReluNative.serve true
+  else if args == ["--relu"] then ReluNative.serve .forward
+  else if args == ["--backprop"] then ReluNative.serve .backprop
+  else if args == ["--batch-sum"] then ReluNative.serve .batchSum
+  else if args == ["--batch-mean"] then ReluNative.serve .batchMean
   else
     QuotientNative.check
     checkExisting

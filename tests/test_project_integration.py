@@ -11,6 +11,8 @@ import unittest
 PROJECT = pathlib.Path(__file__).resolve().parents[1]
 EXECUTABLE_CLIENTS = {"hardware/MixedMain.lean", "hardware/Main.lean", "experiments/accuracy_search/Main.lean", "experiments/key_two_corner/Main.lean"}
 SEMANTIC_FIXTURES = {
+    "ReluBatch.lean": "GeneralizedIntervalArithmetic.ReluBatchChecks",
+    "DirectedBatch.lean": "GeneralizedIntervalArithmetic.DirectedBatchChecks",
     "ExactSign.lean": "GeneralizedIntervalArithmetic.ExactSignChecks",
     "MixedDotProduct.lean": "GeneralizedIntervalArithmetic.MixedDotProductChecks",
     "DirectedBackprop.lean": "GeneralizedIntervalArithmetic.DirectedBackpropChecks",

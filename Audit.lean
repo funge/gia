@@ -1,3 +1,4 @@
+import DirectedBatch
 import ExactSign
 import MixedDotProduct
 import DirectedBackprop
@@ -2244,6 +2245,13 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.ExactSign.certify_iff
 #audit_axioms GeneralizedIntervalArithmetic.ExactSign.certify_sound
 #audit_axioms GeneralizedIntervalArithmetic.ExactSign.run_encloses
+#audit_axioms GeneralizedIntervalArithmetic.ReluBatch.hasFDerivAt_sumLoss
+#audit_axioms GeneralizedIntervalArithmetic.ReluBatch.hasFDerivAt_meanLoss
+#audit_axioms GeneralizedIntervalArithmetic.DirectedBatch.count_sound
+#audit_axioms GeneralizedIntervalArithmetic.DirectedBatch.sum_encloses
+#audit_axioms GeneralizedIntervalArithmetic.DirectedBatch.mean_empty
+#audit_axioms GeneralizedIntervalArithmetic.DirectedBatch.mean_encloses
+#audit_axioms GeneralizedIntervalArithmetic.DirectedBatch.exactSign_samples
 #audit_namespace GeneralizedIntervalArithmetic
 
 #audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.loop_encloses
