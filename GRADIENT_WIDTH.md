@@ -219,3 +219,66 @@ generally undo rounding in the deltas. The point sum (2⁵⁴, 1, −2⁵⁴)
 still gives [0, 4] throughout. With identity layers on the line from
 binary64 0.1 to 0.9 and target 1, the first weight improves at depth one
 and then stalls above the representable optimum through depth four.
+
+## Adaptive binary64 refinement
+
+The [adaptive evaluator](AdaptiveGradientProgram.lean) uses the same
+shared input line, mask checks and affine factors. Depth zero gives the
+independent product. Depth one adds the root chord. Higher caps allow
+different branches to stop at different depths.
+
+Each cell inherits its parent's enclosure P. Intersect P with the local
+chord enclosure when available. Track a separate interval S, the hull of
+directed products sampled at the root endpoints and the midpoints along
+the current path. Stop when P lies inside S. Otherwise sample the midpoint
+and repeat the test before splitting. Both children inherit the updated S.
+The final result is the hull of the retained cell enclosures.
+
+For example, x(x − 3) on [1, 2] has the same value −2 at both endpoints.
+The root chord gives [−9/4, −2]. Sampling the midpoint adds −9/4 to S
+and stops the search before either child needs a chord. On the target
+13/4 example, further splits find the off-centre minimum at depth three.
+
+**The stopping test is a heuristic.** Rounded samples may be too wide to
+justify a claim of optimality. They only control where to spend work.
+Every stopped branch returns P, which still covers the entire cell.
+A failed midpoint retains P. A failed child chord retains the inherited
+bound on that half and allows deeper splits. Neither failure drops a
+piece of the input line. If the baseline fails, the result is unknown.
+
+[AdaptiveGradient.enclose_sound](AdaptiveGradient.lean) connects every
+successful coefficient to the total derivative. `walk_sound` holds for
+arbitrary initial sample bounds. `nested` proves that raising the depth
+cap preserves success and can only narrow the accepted interval, under
+the same arithmetic contracts as the uniform pass. Equality with uniform
+refinement at a given cap is an experimental observation on the seeded
+lines below. There is no general binary64 convergence or speed guarantee.
+
+### Comparing work at equal depth caps
+
+Run `lake build`, `lake env lean tests/DirectedGradient.lean` and
+`./hardware/check.sh`. The [compiled checks](hardware/check_adaptive.py)
+use `--adaptive` and `--refine-count`. Both take the `--refine` input
+format and append the interval operation count to the response. The
+original `--refine` protocol is unchanged.
+
+The table uses the same eight seeded lines and 120 coefficients as above.
+At each listed cap, all 120 pairs of decoded endpoints agreed between
+the two methods. Excess is the sum of the measured widths minus the sum
+of the exact widths, including the effect of rounding.
+
+| Depth cap | Uniform operations | Adaptive operations | Sum of excess widths |
+| ---: | ---: | ---: | ---: |
+| 1 | 1,080 | 1,080 | 0.0020544745 |
+| 2 | 3,720 | 2,332 | 0.00052816147 |
+| 4 | 22,440 | 4,425 | 0.000031878149 |
+| 6 | 101,640 | 6,564 | 0.0000020812413 |
+
+At cap six the adaptive pass used 93.5% fewer interval operations.
+The counters include sampling and count each interval add, subtraction
+or multiplication once. They exclude factor preparation, comparisons
+and control flow. The uniform implementation rebuilds each level.
+The adaptive implementation visits each chosen node once, so the savings
+reflect both reuse and early stopping. These counts do not measure elapsed
+time. Across 34 cases, seven caps and four caller modes, 728 adaptive
+requests returned enclosures and 224 returned expected unknowns.

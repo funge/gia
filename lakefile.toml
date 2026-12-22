@@ -693,3 +693,9 @@ name = "DirectedGradientProgram"
 
 [[lean_lib]]
 name = "DirectedGradient"
+
+[[lean_lib]]
+name = "AdaptiveGradientProgram"
+
+[[lean_lib]]
+name = "AdaptiveGradient"

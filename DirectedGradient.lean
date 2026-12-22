@@ -213,6 +213,19 @@ theorem nested (s : Valid decode e) {I J : Form F} {a b : QAffine} {depth : ℕ}
   · exact ⟨P,hp,fun _ h => h⟩
   · exact DirectedRefinement.nested s.ops ha hb hp
 
+theorem product_sound (s : Valid decode e) {I J : Form F} {a b : QAffine} {depth : ℕ}
+    {R : Bounds F} (ha : Covers decode I a) (hb : Covers decode J b)
+    (hr : enclose e I J depth = some R) (t : ℝ) (ht : t ∈ Set.Icc (0:ℝ) 1) :
+    Contains decode R (GradientProduct.value a b t) := by
+  unfold enclose at hr
+  split at hr
+  · rename_i hz
+    cases Option.some.inj (show some (point e.zero) = some R from hr)
+    rcases Bool.or_eq_true _ _ |>.mp hz with left | right
+    · simpa [GradientProduct.value, zero_value s ha left t] using singleton s.zero
+    · simpa [GradientProduct.value, zero_value s hb right t] using singleton s.zero
+  · exact refine_sound s.ops ha hb hr t ht
+
 /-- For the binary64 adapter use DirectedTwoHidden.binary64_sound for the
 sign certificate. Directed arithmetic and decoding remain explicit premises. -/
 theorem enclose_sound (s : Valid decode e) (m : Represents decode L W b U d v c X T)
@@ -226,13 +239,6 @@ theorem enclose_sound (s : Valid decode e) (m : Represents decode L W b U d v c 
   obtain ⟨deriv,eq⟩ := L.factors_sound safe ht
   rw [eq q]
   refine ⟨deriv, ?_⟩
-  unfold enclose at hr
-  split at hr
-  · rename_i hz
-    cases Option.some.inj (show some (point e.zero) = some R from hr)
-    rcases Bool.or_eq_true _ _ |>.mp hz with left | right
-    · simpa [GradientProduct.value, zero_value s (h q).1 left t] using singleton s.zero
-    · simpa [GradientProduct.value, zero_value s (h q).2 right t] using singleton s.zero
-  · exact refine_sound s.ops (h q).1 (h q).2 hr t ht
+  exact product_sound s (h q).1 (h q).2 hr t ht
 
 end GeneralizedIntervalArithmetic.DirectedGradient

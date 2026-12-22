@@ -25,9 +25,9 @@ theorem Covers.value (h : Covers decode I a) (t : ℝ) :
     HardwareAffine.Contains decode I t (a.value t) :=
   ⟨_, _, h.1, h.2, rfl⟩
 
-private def mid (a : QAffine) := (a.atZero + a.atOne)/2
+def mid (a : QAffine) := (a.atZero + a.atOne)/2
 
-private theorem midpoint_sound (s : Sound decode op) (h : Covers decode I a)
+theorem midpoint_sound (s : Sound decode op) (h : Covers decode I a)
     (hr : midpoint op I = some P) : Contains decode P (mid a) := by
   simp only [midpoint, Bind.bind, Pure.pure] at hr
   split at hr <;> try contradiction
@@ -41,7 +41,7 @@ private theorem midpoint_sound (s : Sound decode op) (h : Covers decode I a)
   rw [he]
   exact s.add _ _ _ _ _ hr (s.mul _ _ _ _ _ hL s.half h.1) (s.mul _ _ _ _ _ hU s.half h.2)
 
-private theorem join (s : Sound decode op) {x y : ℝ}
+theorem join (s : Sound decode op) {x y : ℝ}
     (hx : Contains decode P x) (hy : Contains decode R y) :
     Contains decode (hull op.mn op.mx ⟨P,R⟩) x ∧
     Contains decode (hull op.mn op.mx ⟨P,R⟩) y := by
@@ -51,6 +51,29 @@ private theorem join (s : Sound decode op) {x y : ℝ}
   have hi := s.mx _ _ _ _ hu hv
   exact ⟨⟨_,_,lo,hi,(min_le_left _ _).trans h.1,h.2.trans (le_max_left _ _)⟩,
          ⟨_,_,lo,hi,(min_le_right _ _).trans g.1,g.2.trans (le_max_right _ _)⟩⟩
+
+/-- Reassemble a closed cover independently of how the two children
+were evaluated or how much refinement each one received. -/
+theorem halves_sound (s : Sound decode op)
+    (left : ∀ t ∈ Set.Icc (0:ℝ) 1, Contains decode P
+      ((QAffine.mk a.atZero (mid a)).value t * (QAffine.mk b.atZero (mid b)).value t))
+    (right : ∀ t ∈ Set.Icc (0:ℝ) 1, Contains decode R
+      ((QAffine.mk (mid a) a.atOne).value t * (QAffine.mk (mid b) b.atOne).value t))
+    (t : ℝ) (ht : t ∈ Set.Icc (0:ℝ) 1) :
+    Contains decode (hull op.mn op.mx ⟨P,R⟩) (a.value t * b.value t) := by
+  have h0 : (0:ℝ) ∈ Set.Icc (0:ℝ) 1 := ⟨le_rfl, zero_le_one⟩
+  rcases ht with ⟨hl,hu⟩
+  by_cases h : t ≤ 1/2
+  · have e (q : QAffine) : q.value t = (QAffine.mk q.atZero (mid q)).value (2*t) := by
+      simp [QAffine.value, mid]
+      ring
+    rw [e a, e b]
+    exact (join s (left (2*t) ⟨by linarith, by linarith⟩) (right 0 h0)).1
+  · have e (q : QAffine) : q.value t = (QAffine.mk (mid q) q.atOne).value (2*t-1) := by
+      simp [QAffine.value, mid]
+      ring
+    rw [e a, e b]
+    exact (join s (left 0 h0) (right (2*t-1) ⟨by linarith, by linarith⟩)).2
 
 theorem cover_sound (s : Sound decode op) (ha : Covers decode I a) (hb : Covers decode J b)
     (hr : cover op d I J = some R) (t : ℝ) (ht : t ∈ Set.Icc (0:ℝ) 1) :
@@ -82,19 +105,7 @@ theorem cover_sound (s : Sound decode op) (ha : Covers decode I a) (hb : Covers 
     have right := ih (I := ⟨A,I.atOne⟩) (J := ⟨B,J.atOne⟩)
       (a := ⟨mid a,a.atOne⟩) (b := ⟨mid b,b.atOne⟩)
       ⟨ma,ha.2⟩ ⟨mb,hb.2⟩ hU
-    have h0 : (0:ℝ) ∈ Set.Icc (0:ℝ) 1 := ⟨le_rfl, zero_le_one⟩
-    rcases ht with ⟨hl,hu⟩
-    by_cases h : t ≤ 1/2
-    · have e (q : QAffine) : q.value t = (QAffine.mk q.atZero (mid q)).value (2*t) := by
-        simp [QAffine.value, mid]
-        ring
-      rw [e a, e b]
-      exact (join s (left (2*t) ⟨by linarith, by linarith⟩) (right 0 h0)).1
-    · have e (q : QAffine) : q.value t = (QAffine.mk (mid q) q.atOne).value (2*t-1) := by
-        simp [QAffine.value, mid]
-        ring
-      rw [e a, e b]
-      exact (join s (left 0 h0) (right (2*t-1) ⟨by linarith, by linarith⟩)).2
+    exact halves_sound s left right t ht
 
 theorem refine_sound (s : Sound decode op) (ha : Covers decode I a) (hb : Covers decode J b)
     (hr : refine op I J d = some R) (t : ℝ) (ht : t ∈ Set.Icc (0:ℝ) 1) :
