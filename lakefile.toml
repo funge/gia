@@ -666,3 +666,15 @@ name = "DirectedTwoHiddenProgram"
 
 [[lean_lib]]
 name = "DirectedTwoHidden"
+
+[[lean_lib]]
+name = "GradientWidth"
+
+[[lean_lib]]
+name = "GradientRefinement"
+
+[[lean_lib]]
+name = "GradientProduct"
+
+[[lean_lib]]
+name = "GradientLine"

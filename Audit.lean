@@ -1,3 +1,4 @@
+import GradientLine
 import DirectedTwoHidden
 import ReluTwoHidden
 import DirectedBatch
@@ -2263,6 +2264,15 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.DirectedBatch.mean_empty
 #audit_axioms GeneralizedIntervalArithmetic.DirectedBatch.mean_encloses
 #audit_axioms GeneralizedIntervalArithmetic.DirectedBatch.exactSign_samples
+#audit_axioms GeneralizedIntervalArithmetic.GradientWidth.account
+#audit_axioms GeneralizedIntervalArithmetic.GradientProduct.exact_range
+#audit_axioms GeneralizedIntervalArithmetic.GradientRefinement.sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientRefinement.nested
+#audit_axioms GeneralizedIntervalArithmetic.GradientRefinement.width_step
+#audit_axioms GeneralizedIntervalArithmetic.GradientRefinement.endpoint_gap
+#audit_axioms GeneralizedIntervalArithmetic.GradientLine.Line.factors_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientLine.Line.exact_range
+#audit_axioms GeneralizedIntervalArithmetic.GradientLine.Line.enclose_sound
 #audit_namespace GeneralizedIntervalArithmetic
 
 #audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.loop_encloses

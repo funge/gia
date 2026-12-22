@@ -159,6 +159,11 @@ A successful result guarantees containment. The operation contracts alone
 give no bound on excess width. Even exact interval operations can lose
 dependence between quantities computed from the same input.
 
+[Width attribution and iterative refinement](GRADIENT_WIDTH.md) separates
+the representable endpoint cost from dependency and intermediate rounding.
+It also gives a shared-parameter refinement theorem for an input line with
+strict masks, including a geometric bound on excess endpoint error.
+
 ### Proved examples
 
 The [Lean fixture](tests/DirectedTwoHidden.lean) uses the shared program
@@ -189,7 +194,7 @@ excluded from coefficient counts.
 | One hidden layer | 23 | 16 | 98/120 | 52/74 |
 | Multi-example sum | 10 | 4 | 28/29 | 28/29 |
 | Multi-example mean | 10 | 4 | 28/29 | 28/29 |
-| Two hidden layers, boundary cases | 9 | 4 | 76/83 | 56/63 |
+| Two hidden layers, boundary cases | 10 | 4 | 82/89 | 62/69 |
 | Two hidden layers, seeded dense networks | 64 | 0 | 1,137/1,920 | 13/796 |
 
 The regression sets have different inputs and purposes, so comparing
