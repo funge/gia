@@ -639,3 +639,12 @@ name = "DirectedBackpropProgram"
 
 [[lean_lib]]
 name = "DirectedBackprop"
+
+[[lean_lib]]
+name = "Binary64Units"
+
+[[lean_lib]]
+name = "ExactSignProgram"
+
+[[lean_lib]]
+name = "ExactSign"
