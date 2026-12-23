@@ -174,6 +174,8 @@ The bits compare the enclosure to the extrema over the entire box.
 The [guided client](GRADIENT_WIDTH.md#guided-subdivision-and-extremum-witnesses)
 uses the signs of the input sensitivities to choose additional samples
 and the absolute contributions of active paths to rank splits.
+For small fixed-mask boxes, the [exact edge evaluator](GRADIENT_WIDTH.md#exact-gradient-extrema-on-box-edges)
+computes both extrema and the rational inputs that attain them.
 
 ### Proved examples
 

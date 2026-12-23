@@ -1,3 +1,4 @@
+import GradientEdgeWitness
 import GradientBox
 import CertifiedGradient
 import AdaptiveGradient
@@ -2299,6 +2300,13 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.remaining
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.nested
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.enclose_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientEdge.edge_between
+#audit_axioms GeneralizedIntervalArithmetic.GradientEdge.strict_box
+#audit_axioms GeneralizedIntervalArithmetic.GradientEdge.factors
+#audit_axioms GeneralizedIntervalArithmetic.GradientEdge.cover
+#audit_axioms GeneralizedIntervalArithmetic.GradientEdge.extrema_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientEdge.exact_range
+#audit_axioms GeneralizedIntervalArithmetic.GradientEdge.succeeds_iff
 #audit_namespace GeneralizedIntervalArithmetic
 
 #audit_axioms GeneralizedIntervalArithmetic.MixedDotProduct.loop_encloses
