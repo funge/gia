@@ -463,7 +463,8 @@ factor makes the product affine. An extremum can therefore be moved to
 the boundary, repeatedly, until it lies on an edge. The test checks
 endpoints and interior quadratic vertices on every edge. For instance,
 x(x − y − 1/2) has minimum −25/16 at (5/4, 2), missed by every corner.
-This edge enumeration belongs only to the test oracle.
+The binary64 client uses subdivision. The [exact Lean reference](#exact-gradient-extrema-on-box-edges)
+now proves the edge reduction and returns the attaining inputs.
 
 A second regression uses two copies of x + y on [1, 2]². Their difference
 plus 3/2 is strictly positive, but interval evaluation loses the sign.
@@ -575,3 +576,66 @@ hint computation, comparisons and bookkeeping.
 
 The extra samples can cost more than the splits they save. Neither
 policy is guaranteed to use fewer operations or meet a given tolerance.
+
+## Exact gradient extrema on box edges
+
+For the coefficient x(x − y − 1/2) on [1, 2]², the smallest corner
+value is −3/2. On the edge y = 2 the coefficient is x² − (5/2)x.
+It reaches −25/16 at x = 5/4. A corner-only search would miss 1/16
+of the range even in exact arithmetic.
+
+[GradientEdge.extrema?](GradientEdgeWitness.lean) takes a rational
+`GradientLine.Line` and a gradient coordinate. It interprets the two
+values of each input as independent lower and upper bounds. A successful
+call returns a pair of witnesses. Each stores the full rational input
+and the coefficient value there. The [regression tests](tests/GradientEdge.lean)
+include a two-input network with this coefficient.
+
+| Witness | Input | Value |
+| --- | --- | ---: |
+| Minimum | (5/4, 2) | −25/16 |
+| Maximum | (2, 1) | 1 |
+
+### Why edges suffice
+
+[GradientEdge.edge_between](GradientEdge.lean) applies to any product
+of two real affine functions on a finite closed box. If a point has
+at least two coordinates strictly between their endpoints, choose a
+nonzero direction supported on those coordinates that preserves the
+first factor. The product is affine along that line. Move both ways
+until an endpoint is reached. The original value lies between the two
+new values. Each move decreases the number of free coordinates, so
+repeating the argument brackets every value by values on edges.
+
+The evaluator checks ordered endpoints and consistent strict activation
+signs on the enumerated paths. The first preactivations are affine.
+Applying the edge argument with a constant second factor extends their
+strict signs to the full box. The first activations are now affine, so
+the same argument works for the second layer. A reversed interval, a
+zero preactivation or an inconsistent mask causes rejection.
+
+With these masks each gradient coefficient is the residual times a
+second affine factor. This holds for all six parameter blocks. On an
+edge the product is at most quadratic. The evaluator reuses
+[GradientProduct.candidate](GradientProduct.lean) to test the stationary
+point clamped to the unit interval, along with both endpoints. Endpoints
+alone suffice for a linear or constant product.
+
+[GradientEdge.extrema_sound](GradientEdgeWitness.lean) proves that the
+two witnesses attain the minimum and maximum and that the total parameter
+derivative holds at every real input in the box. `exact_range` packages
+the result as `GradientWidth.Exact` for width attribution and outward
+rounding. These theorems do not require a hardware arithmetic contract.
+
+### Cost and binary64 interpretation
+
+The reference enumerates 2ⁿ vertex paths and n·2ⁿ⁻¹ oriented edges for
+n positive, including repeated values on collapsed axes. With no input
+coordinates it checks one point. The exponential cost limits this method
+to small boxes in practice. The adaptive binary64 clients keep their
+existing sampling budgets.
+
+Even binary64 data can produce an extremizer between representable
+inputs. On [1, 2], x(3x − 8) reaches −16/3 at 4/3. The reference retains
+both numbers as rationals. A rounded binary64 sample at a nearby input
+would need a separate error bound to establish the same conclusion.

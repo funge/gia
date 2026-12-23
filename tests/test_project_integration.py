@@ -11,6 +11,7 @@ import unittest
 PROJECT = pathlib.Path(__file__).resolve().parents[1]
 EXECUTABLE_CLIENTS = {"hardware/MixedMain.lean", "hardware/Main.lean", "experiments/accuracy_search/Main.lean", "experiments/key_two_corner/Main.lean"}
 SEMANTIC_FIXTURES = {
+    "GradientEdge.lean": "GeneralizedIntervalArithmetic.GradientEdgeChecks",
     "DirectedGradient.lean": "GeneralizedIntervalArithmetic.DirectedGradientChecks",
     "GradientLine.lean": "GeneralizedIntervalArithmetic.GradientLineChecks",
     "DirectedTwoHidden.lean": "GeneralizedIntervalArithmetic.DirectedTwoHiddenChecks",
