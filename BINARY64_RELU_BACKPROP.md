@@ -171,6 +171,9 @@ For independently varying coordinates, the [box client](GRADIENT_WIDTH.md#multid
 subdivides the full Cartesian product. It can recover a strict sign
 lost to interval dependency and returns one accuracy bit per coefficient.
 The bits compare the enclosure to the extrema over the entire box.
+The [guided client](GRADIENT_WIDTH.md#guided-subdivision-and-extremum-witnesses)
+uses the signs of the input sensitivities to choose additional samples
+and the absolute contributions of active paths to rank splits.
 
 ### Proved examples
 

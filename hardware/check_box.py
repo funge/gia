@@ -2,6 +2,7 @@
 from fractions import Fraction as Q
 from functools import lru_cache
 from itertools import product
+import random
 import subprocess
 import sys
 
@@ -43,8 +44,25 @@ def continuous(data):
             for col in zip(*edges, strict=True)]
 
 
-def split(box):
-    best, width = None, 0
+def guidance(data):
+    """Independent rational path enumeration at the all-low corner."""
+    x, w, b, u, d, v, c, t = data
+    if any(decode(a) is None for a in [*b, *d, *v, c, t, *(a for row in x+w+u for a in row)]):
+        return None
+    z = [decode(bias) + sum(decode(weight)*decode(pair[0])
+                            for weight, pair in zip(row, x, strict=True))
+         for row, bias in zip(w, b, strict=True)]
+    y = [decode(bias) + sum(decode(weight)*max(0, val)
+                            for weight, val in zip(row, z, strict=True))
+         for row, bias in zip(u, d, strict=True)]
+    paths = [[decode(v[l])*decode(u[l][j])*decode(w[j][i])
+              for l in range(len(u)) if y[l] > 0
+              for j in range(len(w)) if z[j] > 0] for i in range(len(x))]
+    return [int(sum(col) > 0) for col in paths], [sum(map(abs, col)) for col in paths]
+
+
+def split(box, hint):
+    best, priority = None, (0, 0)
     for i, (a, b) in enumerate(box):
         if decode(a) >= decode(b):
             continue
@@ -56,16 +74,21 @@ def split(box):
         if v is None:
             continue
         children = (box[:i]+((a, v),)+box[i+1:], box[:i]+((v, b),)+box[i+1:])
-        try:
-            size = decode(sub(point(b), point(a))[1])
-        except Unknown:
-            return children
-        if size > width:
-            best, width = children, size
+        if hint is None:
+            try:
+                rank = (decode(sub(point(b), point(a))[1]), 0)
+            except Unknown:
+                return children
+        else:
+            width = decode(b)-decode(a)
+            rank = (width*hint[1][i], width)
+        if rank > priority:
+            best, priority = children, rank
     return best
 
 
-def reference(data):
+def reference(data, guided):
+    hint = guidance(data) if guided else None
     x, *params = data
 
     @lru_cache(None)
@@ -81,6 +104,8 @@ def reference(data):
         sides = [[0]*len(box), [1]*len(box)]
         if len(box) >= 2:
             sides.extend([[1-i%2 for i in range(len(box))], [i%2 for i in range(len(box))]])
+        if hint is not None and hint[0] not in sides:
+            sides.extend([hint[0], [1-j for j in hint[0]]])
         for side in sides:
             sample = run(tuple(point(pair[j]) for pair, j in zip(box, side, strict=True)))
             if sample is not None:
@@ -97,7 +122,7 @@ def reference(data):
         parent = assess(box)
         if not cap or (parent and all(ok(cell, eps) for cell in parent)):
             return parent
-        children = split(box)
+        children = split(box, hint)
         if children is None:
             return parent
         left, right = (walk(child, cap-1, eps) for child in children)
@@ -138,16 +163,33 @@ def fixtures():
     yield 'width_overflow', net([(-big, big), (1, 2)], [(0, 1)], [0], [(1,)], [0], [1], 0, 1.5)
     yield 'thin', net([(2**-1074, 2**-1073), (1, 2)], [(0, 1)], [0], [(1,)], [0], [1], 0, 3)
     yield 'four', net([(-1, 1)]*4, [(1, -1, -1, 1)], [5], [(1,)], [0], [1], 0, 5)
+    # The wide input is absent from the residual but appears in dW.
+    strip = [(-64, 64), (1, 2)]
+    yield 'strip', net(strip, [(0, 1)], [0], [(1,)], [0], [1], 0, 3)
+    yield 'cancel', net(strip, [(0, 1)]*2, [0, 0], [(1, -1)], [0.75], [1], 0, 0)
+    # Inactive paths would reverse the useful corner or dominate the split.
+    yield 'inactive', net([(-1, 1)]*4, [(1, -1, -1, 1), (100, 0, 0, 0)],
+                          [5, -101], [(1, -1), (-100, 0)], [0, -1], [1, 1], 0, 5)
+    rng = random.Random(1729)
+
+    def row():
+        return [rng.uniform(-1, 1) for _ in range(3)]
+
+    # Unequal widths and dense, signed paths with fixed active masks.
+    for i in range(8):
+        yield f"seed{i}", net([(-a, a) for a in (1, 0.25, 0.0625)],
+                              [row() for _ in range(3)], [2]*3, [row(), row()],
+                              [11, 11], [0.5, -0.5], 0, 1)
     for name, data in cases():
         if name.startswith('dense'):
             break
         yield name, data
 
 
-def check(exe):
+def check(exe, guided):
     lines, requests, expected, truth = [], [], {}, {}
     for name, data in fixtures():
-        ref = reference(data)
+        ref = reference(data, guided)
         x, w, b, u, d, v, c, t = data
         tolerances = [0, 0.25, 32] if len(x) >= 2 else [0]
         if name == 'square':
@@ -164,14 +206,15 @@ def check(exe):
                              *(a for row in u for a in row), *d, *v, c, t]
                     lines.append(" ".join(map(str, words)))
                     requests.append((key, mode))
-    result = subprocess.run([exe, "--box"], input="\n".join(lines)+"\n",
+    arg, label = ("--box-guided", "GUIDED_BOX") if guided else ("--box", "BOX")
+    result = subprocess.run([exe, arg], input="\n".join(lines)+"\n",
                             text=True, capture_output=True, check=True, timeout=120)
     successes = complete = 0
     costs = {}
     for (key, mode), line in zip(requests, result.stdout.splitlines(), strict=True):
         name, raw, cap = key
         tag, out, env, status, count, flags = line.split()
-        assert (tag, env) == ("BOX", "restored") and status in ("clean", "denormal")
+        assert (tag, env) == (label, "restored") and status in ("clean", "denormal")
         assert costs.setdefault(key, int(count)) == int(count)
         prev = expected.get((name, raw, cap-1))
         if out == "none":
@@ -197,12 +240,16 @@ def check(exe):
     assert expected["recover", 0, 1] is None and expected["recover", 0, 2]
     assert expected["kink", 0, 4] is None
     assert expected["width_overflow", 0, 4] and expected["thin", 0, 4]
-    assert truth["four"][-1] == (-4, 4) and not expected["four", 0, 0][-1][1]
-    assert not expected["four", 0, 4][-1][1]  # The four sampled corners miss the extrema.
+    for name in ("four", "inactive"):
+        assert truth[name][-1] == (-4, 4)
+        for cap in range(5):
+            assert expected[name, 0, cap][-1][1] == guided
+    assert (expected["cancel", 0, 1] is not None) == guided
+    assert all(ok for _, ok in expected["strip", word(0.25), 3]) == guided
     assert costs["square", word(32), 4] < costs["square", 0, 4]
-    print(f"PASS box refinement: {len(lines)} requests across four modes, {successes} enclosures, "
+    print(f"PASS {label} refinement: {len(lines)} requests across four modes, {successes} enclosures, "
           f"{complete} fully certified, {len(lines)-successes} unknowns")
-    for name in ["square", "edge", "recover", "cube"]:
+    for name in ["strip", "four", "cube"]:
         for tol in [0, 0.25, 32]:
             key = name, word(tol), 4
             rows = expected[key]
@@ -211,6 +258,15 @@ def check(exe):
             print(f"{name} cap 4, tolerance {tol}: {sum(ok for _, ok in rows)}/{len(rows)} "
                   f"certified, {costs[key]} interval ops, max endpoint gap {float(max(gaps)):.9g}")
 
+    for tol in (0, 0.25, 32):
+        keys = [(f"seed{i}", word(tol), 4) for i in range(8)]
+        rows = [row for key in keys for row in expected[key]]
+        print(f"{label} dense cap 4, tolerance {tol}: {sum(ok for _, ok in rows)}/{len(rows)} "
+              f"certified, {sum(costs[k] for k in keys)} interval ops")
+    return costs
+
 
 if __name__ == "__main__":
-    check(sys.argv[1])
+    baseline = check(sys.argv[1], False)
+    guided = check(sys.argv[1], True)
+    assert guided["strip", word(0.25), 4] < baseline["strip", word(0.25), 4]

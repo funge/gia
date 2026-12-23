@@ -493,3 +493,85 @@ split selection and accuracy checks through the interval engine.
 These measurements exercise the compiled binary64 implementation.
 The proof assumes the arithmetic contracts and does not verify the
 native adapter or floating-point environment.
+
+## Guided subdivision and extremum witnesses
+
+The `--box-guided` client uses the same request, tolerance, depth cap and
+coefficient order as `--box`. It reports the tag `GUIDED_BOX`. The original
+client remains available for comparison.
+
+### Choosing witnesses
+
+On a box with fixed masks g and r in the two layers, define the signed
+input sensitivity and the sum of absolute contributions by
+
+    sᵢ = Σⱼ Wⱼᵢ gⱼ Σₗ Uₗⱼ rₗ vₗ
+    mᵢ = Σⱼ |Wⱼᵢ| gⱼ Σₗ |Uₗⱼ| rₗ |vₗ|.
+
+[GradientBox.predict_difference](GradientBox.lean) proves that the
+prediction difference between two inputs with those masks is the dot
+product of s with their difference. Thus the maximum residual uses the
+upper endpoint wherever sᵢ > 0 and the lower endpoint elsewhere. The
+opposite corner minimizes it. [GradientBox.residual_extrema](GradientBox.lean)
+proves this over the whole fixed-mask box. The output bias gradient equals
+the residual. Weight gradients can also have interior extrema along edges.
+
+[The program](GradientBoxProgram.lean) retains the original samples and
+adds the signed pair only if the direction is new. There are at most six
+corner passes per successful node, independent of dimension. On the
+four-dimensional example above, the two additional corners are
+(1, −1, −1, 1) and (−1, 1, 1, −1). They certify both endpoints of [−4, 4]
+at depth zero.
+
+### Choosing a split
+
+At each unresolved node we rank splittable coordinates by mᵢ times
+the current width. Ties favor larger width, then earlier input order.
+The absolute values are important when two paths cancel. For example,
+take two copies of y on (x, y) ∈ [−64, 64] × [1, 2] and a second
+preactivation y − y + 3/4. The signed slope is zero everywhere. The
+two paths contribute a combined weight of 2 for y and 0 for x. One
+split of y recovers a strict sign on both halves. Widest-first is still
+splitting x at depth four and returns unknown.
+
+The client computes the hints once at the original lower corner using
+integer counts of minimum subnormal units. A zero preactivation there
+can only affect scheduling. Every evaluation still requires the same
+strict sign checks. Even incorrect hints are safe. The proofs of
+containment, endpoint accuracy and nesting cover arbitrary fixed lists
+of corners and deterministic split policies. Nesting compares successive
+caps for one policy. Changing policy can change the answer at a given cap.
+
+### Paired measurements
+
+[The native oracle](hardware/check_box.py) enumerates the active paths
+independently with exact fractions. It compares raw words, checks every
+positive bit against continuous extrema, and verifies nesting within
+each policy. The implementation of the integer hints is tested separately
+from the real sensitivity theorem.
+
+For each policy the same 1,700 requests ran across four caller rounding
+modes, including invalid data and genuine crossings. Guided subdivision
+returned 1,376 enclosures, with all coefficients certified in 540 cases.
+Widest-first returned 1,328 enclosures, with 492 fully certified.
+
+On the strip [−64, 64] × [1, 2] with residual y − 3, the gradient
+coefficient y(y − 3) has true range [−9/4, −2]. The widest-first policy
+keeps returning [−4, −1] through depth four. At tolerance 1/4, the guided
+policy reaches [−39/16, −15/8] at depth three and certifies all seven
+coefficients. The largest endpoint error is 3/16. At cap four the guided
+run used 1,549 interval operations, compared with 3,128 for widest-first.
+
+For eight seeded dense networks with unequal input widths, the advantage
+was smaller. The table counts each network once at depth cap four.
+Operation counts include extra witness evaluations and exclude integer
+hint computation, comparisons and bookkeeping.
+
+| Absolute tolerance | Widest-first certified | Guided certified | Widest-first interval operations | Guided interval operations |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0/184 | 0/184 | 91,384 | 99,952 |
+| 1/4 | 143/184 | 145/184 | 93,645 | 102,021 |
+| 32 | 184/184 | 184/184 | 3,616 | 3,904 |
+
+The extra samples can cost more than the splits they save. Neither
+policy is guaranteed to use fewer operations or meet a given tolerance.

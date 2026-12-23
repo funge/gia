@@ -167,6 +167,39 @@ set_option maxHeartbeats 2000000 in
 theorem recover_after_both_splits :
     recoverBox 0 = false ∧ recoverBox 1 = false ∧ recoverBox 2 = true := by decide +kernel
 
+/-- On the four-cube the standard directions miss both residual extrema.
+Keeping those samples and adding the signed pair certifies dc at depth zero. -/
+noncomputable def four (useHints : Bool) : Option (ℚ × ℚ × Bool) := Id.run do
+  let sign := fun i : Fin 4 => i.val == 0 || i.val == 3
+  let hint := GradientBox.influences (h := 1) (k := 1) 1 (fun _ => -1)
+    (fun _ i => if sign i then 1 else -1) (fun _ => 5)
+    (fun _ _ => 1) (fun _ => 0) (fun _ => 1)
+  let eval := GradientBox.evaluate (h := 1) (k := 1) engine
+    (fun _ i => if sign i then 1 else -1) (fun _ => 5)
+    (fun _ _ => 1) (fun _ => 0) (fun _ => 1) 0 5
+  let sides := if useHints then GradientBox.guided (fun i => decide (0 < hint[i].slope))
+    else GradientBox.standard 4
+  let some G ← GradientBox.assess engine eval (fun _ => ⟨-1,1⟩) sides | return none
+  return some ((G .bias).box.lo,(G .bias).box.hi,GradientBox.certified engine 0 (G .bias))
+
+set_option maxHeartbeats 3000000 in
+theorem signed_corners :
+    four false = some (-4,4,false) ∧ four true = some (-4,4,true) ∧
+    (GradientBox.guided (n := 4) (fun i => i.val % 2 == 0)).length = 4 := by decide +kernel
+
+/-- Two active paths cancel. A third, inactive path has a large weight.
+The narrow second coordinate still takes priority over a wide unused input. -/
+def cancelling : Vector GradientBox.Influence 2 :=
+  GradientBox.influences (h := 3) (k := 1) 1 (fun _ => 0)
+    (fun j i => if j = 2 then 100 else if i = 0 then 0 else 1)
+    (fun j => if j = 2 then -10000 else 1)
+    (fun _ j => if j = 1 then -1 else 1) (fun _ => 1) (fun _ => 1)
+
+theorem split_after_cancellation :
+    cancelling[0] = ⟨0,0⟩ ∧ cancelling[1] = ⟨0,2⟩ ∧
+    Id.run (GradientBox.choose engine Rat.num cancelling
+      (fun i => if i = 0 then ⟨0,64⟩ else ⟨0,1⟩)) = some 1 := by decide +kernel
+
 end GeneralizedIntervalArithmetic.DirectedGradientChecks
 
 #audit_namespace GeneralizedIntervalArithmetic.DirectedGradientChecks
