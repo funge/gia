@@ -717,3 +717,9 @@ name = "GradientEdge"
 
 [[lean_lib]]
 name = "GradientEdgeWitness"
+
+[[lean_lib]]
+name = "GradientInteriorProgram"
+
+[[lean_lib]]
+name = "GradientInterior"
