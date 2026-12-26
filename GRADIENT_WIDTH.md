@@ -1053,3 +1053,117 @@ Across four caller rounding modes on arm64, each client returned
 2,136 enclosures and 324 expected unknowns in 2,460 requests.
 Fully certified requests rose from 1,472 to 1,676 across the tested
 depth caps and tolerances.
+
+## Low-rank products in the affine image
+
+The optional `--box-low-rank` client uses the same request format as
+`--box-quadratic` and returns `LOW_RANK_BOX`. It keeps all input
+coordinates coupled through the two affine factors. For example, on
+[1, 2]² the minimum of (x + y)(3x + 2y − 17) occurs at (7/6, 2).
+The quadratic client gives [−36.75, −20] at the root. The low-rank
+client gives [−30.083333333333336, −24], the tightest binary64
+enclosure of [−361/12, −24].
+
+### From the input box to a polygon
+
+Write A(x) = c + u·x and B(x) = d + v·x. The Hessian of A(x)B(x)
+is uvᵀ + vuᵀ, of rank at most two. Map the input box to the plane
+with coordinates (B,A). Each input interval contributes a segment
+in direction (vᵢ,uᵢ). Their translated sum is a zonotope, possibly
+just a segment or a point.
+
+For fixed B, the product is linear in A. The two ends of the vertical
+slice through (B(x),A(x)) therefore bracket the product at x. When B
+is negative their roles reverse. At B = 0 both products are zero.
+
+[GradientZonotope.support](GradientZonotope.lean) proves that whenever
+some vᵢ is nonzero, the upper end of this slice lies on a face
+maximizing A − r B for some r = uᵢ/vᵢ. For each candidate slope, the
+proof considers both ends of the face in the B direction. It chooses
+the largest slope whose right end still reaches B(x). The next
+larger slope, if present, puts the left end of the chosen face at
+or below B(x). Interpolation along the face then recovers B(x)
+exactly. Applying the argument to −A gives the lower end as well.
+This handles parallel generators and collapsed input intervals.
+
+### Directed evaluation and fallback
+
+The [program](GradientLowRankProgram.lean) visits both faces for each
+candidate ratio. It forms D = A − r B coefficient by coefficient.
+A strictly positive coefficient fixes that input high for the maximum
+of D and low for the minimum. A strictly negative one reverses the
+choices. A coefficient interval touching zero leaves the input free.
+On an exact support face D is constant, even when several parallel
+generators vary. With directed arithmetic we enclose D and B over
+the entire retained face and apply the scalar quadratic client to
+
+    (D + r t)t,    t ∈ B(face).
+
+The hull of these results covers the product on the entire box.
+There are at most 2n face evaluations for n inputs, each with linear
+cost in directed operations. The program needs no slope ordering or
+enumeration of the original box edges.
+
+An exactly zero vᵢ contributes no candidate ratio. Its coordinate
+still participates in D for all other directions. If no candidates
+remain, a denominator has uncertain sign, or any required operation
+fails, the coefficient keeps its previous quadratic bound. A partial
+sweep cannot justify an intersection. The new pass skips biases,
+singleton bounds and boxes with fewer than two varying coordinates.
+ReLU sign checks and witness selection are unchanged.
+
+[GradientLowRank.enclose_sound](GradientLowRank.lean) proves containment
+for the directed sweep. `improves` proves that a successful quadratic
+enclosure on a nonempty box survives and every resulting interval
+is a subset of its previous interval at that node. `evaluate_sound`
+provides the total derivative and enclosure premises for the existing
+adaptive accuracy and nesting results. These use the same decoding,
+arithmetic and directed division contracts as the quadratic client.
+The compiled adapter is checked separately.
+
+### Measurements against the quadratic client
+
+Each variable below ranges independently over [1, 2]. All four
+low-rank results at the root are the tightest possible binary64
+enclosures of the continuous extrema.
+
+| Coefficient | Quadratic | Low rank | Exact |
+| --- | --- | --- | --- |
+| (x + y)(3x + 2y − 17) | [−36.75, −20] | [−30.083333333333336, −24] | [−361/12, −24] |
+| (x + y)(17 − 3x − 2y) | [20, 36.75] | [24, 30.083333333333336] | [24, 361/12] |
+| (x + y)(3x + 3y − 18) | [−36.75, −18] | [−27, −24] | [−27, −24] |
+| (x + y + z)(2x + 3y + 4z − 27) | [−96.75, −33.75] | [−65.33333333333334, −54] | [−196/3, −54] |
+
+On the eight seeded dense networks, 45 of 184 root intervals narrowed
+and none widened. Summing the returned widths minus the exact continuous
+widths gave 1.69510 for the quadratic client and 5.88253 × 10⁻¹² for
+the low-rank client. The largest remaining excess width was about
+4.59 × 10⁻¹². Coefficient rounding, uncertain face choices and
+interval evaluation of the projected quadratic can all leave slack.
+The proof makes no general claim of optimal rounding.
+
+| Depth cap | Tolerance | Certified out of 184, quadratic → low rank | Directed operations, quadratic → low rank |
+| ---: | ---: | ---: | ---: |
+| 0 | 1/4 | 184 → 184 | 23,776 → 46,138 |
+| 0 | 1/4096 | 111 → 130 | 23,873 → 46,246 |
+| 4 | 1/4096 | 130 → 138 | 668,176 → 1,346,478 |
+| 4 | 0 | 0 → 0 | 671,796 → 1,355,528 |
+
+The additional work roughly doubled the operation count here.
+Certification still needs inner witnesses close enough to both ends.
+The sweep tightens the outer interval without adding any samples.
+Different stopping depths can change the comparison of final intervals.
+
+The [native tests](hardware/check_box.py) compare endpoint words with
+a [directed replay](hardware/check_low_rank.py) and check containment
+against rational edge extrema. On 96 additional seeded boxes with
+two to five inputs, 518 of 1,728 coefficients narrowed. The count
+with both endpoints optimally rounded rose from 1,106 to 1,507.
+A separate case checks that an overflowing final ratio after two
+successful directions preserves the previous enclosure.
+
+Across four caller rounding modes on arm64, the expanded box suite
+ran 2,700 requests per client. The quadratic and low-rank clients
+each returned 2,376 enclosures and 324 expected unknowns. Fully
+certified requests rose from 1,768 to 1,836 across repeated depths
+and tolerances.

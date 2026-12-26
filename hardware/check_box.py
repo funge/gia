@@ -6,6 +6,7 @@ import random
 import subprocess
 import sys
 
+import check_low_rank
 import check_quadratic
 from check_adaptive import decoded
 from check_dot import add, rounded_pair
@@ -177,7 +178,7 @@ def affine_bounds(data, hint, base):
     return out
 
 
-def joint_bounds(data, base, quadratic=False):
+def joint_bounds(data, base, quadratic=False, low_rank=False):
     """Replay coefficient arithmetic. The baseline has certified fixed masks,
     so recover them independently at the exact lower corner."""
     x, w, b, u, d, v, c, t = data
@@ -267,10 +268,15 @@ def joint_bounds(data, base, quadratic=False):
         result = [check_quadratic.tighten(x, p, f, g)
                   for p, (f, g) in zip(joint, entries, strict=True)]
         assert all(inside(decoded(q), decoded(p)) for p, q in zip(joint, result, strict=True))
+    if low_rank and sum(decode(a) < decode(b) for a, b in x) >= 2:
+        previous = result
+        result = [check_low_rank.tighten(x, p, f, g)
+                  for p, (f, g) in zip(previous, entries, strict=True)]
+        assert all(inside(decoded(q), decoded(p)) for p, q in zip(previous, result, strict=True))
     return result
 
 
-def reference(data, guided, interior=False, affine=False, joint=False, quadratic=False):
+def reference(data, guided, interior=False, affine=False, joint=False, quadratic=False, low_rank=False):
     hint = guidance(data) if guided else None
     x, *params = data
 
@@ -280,7 +286,7 @@ def reference(data, guided, interior=False, affine=False, joint=False, quadratic
         base = oracle(node)
         if affine and base:
             base = affine_bounds(node, hint, base)
-        return joint_bounds(node, base, quadratic) if joint and base else base
+        return joint_bounds(node, base, quadratic, low_rank) if joint and base else base
 
     @lru_cache(None)
     def assess(box):
@@ -347,6 +353,13 @@ def reference(data, guided, interior=False, affine=False, joint=False, quadratic
 
 def fixtures():
     square = [(1, 2)]*2
+    # Output weight 0 has gradient sum(x) * (w·x - t).
+    for name, w, t in [("rank2", (3, 2), 17), ("parallel", (3, 3), 18),
+                       ("rank3", (2, 3, 4), 27), ("reverse", (-3, -2), -17)]:
+        n = len(w)
+        bias = 1 - 2*sum(min(a, 0) for a in w)
+        yield name, net([(1, 2)]*n, [(1,)*n, w], [0, bias],
+                        [(1, 0), (0, 1)], [0, 0], [0, 1], 0, bias+t)
     yield 'pinned', net(square, [(3, -1)], [0], [(1,)], [0], [1], 0, 7)
     yield 'concave', net([(1, 2)], [(-3,)], [8], [(1,)], [0], [1], 0, 0)
     # The vertex bound divides by the least subnormal and overflows.
@@ -401,11 +414,19 @@ def fixtures():
         yield name, data
 
 
-def check(exe, guided, interior=False, affine=False, joint=False, quadratic=False):
+def request_line(data, mode, cap, tol):
+    x, w, b, u, d, v, c, t = data
+    words = [mode, len(x), len(w), len(u), cap, tol,
+             *(a for row in x+w for a in row), *b,
+             *(a for row in u for a in row), *d, *v, c, t]
+    return " ".join(map(str, words))
+
+
+def check(exe, guided, interior=False, affine=False, joint=False, quadratic=False, low_rank=False):
     lines, requests, expected, truth = [], [], {}, {}
     for name, data in fixtures():
-        ref = reference(data, guided, interior, affine, joint, quadratic)
-        x, w, b, u, d, v, c, t = data
+        ref = reference(data, guided, interior, affine, joint, quadratic, low_rank)
+        x = data[0]
         tolerances = [0, 0.25, 32] if len(x) >= 2 else [0]
         if name == 'square':
             tolerances.extend([-1, float('nan'), float('inf')])
@@ -424,10 +445,7 @@ def check(exe, guided, interior=False, affine=False, joint=False, quadratic=Fals
                 if expected[key] and name not in truth:
                     truth[name] = continuous(data)
                 for mode in range(4):
-                    words = [mode, len(x), len(w), len(u), cap, tol,
-                             *(a for row in x+w for a in row), *b,
-                             *(a for row in u for a in row), *d, *v, c, t]
-                    lines.append(" ".join(map(str, words)))
+                    lines.append(request_line(data, mode, cap, tol))
                     requests.append((key, mode))
     arg, label = ("--box-guided", "GUIDED_BOX") if guided else ("--box", "BOX")
     if interior:
@@ -438,6 +456,8 @@ def check(exe, guided, interior=False, affine=False, joint=False, quadratic=Fals
         arg, label = "--box-joint", "JOINT_BOX"
     if quadratic:
         arg, label = "--box-quadratic", "QUADRATIC_BOX"
+    if low_rank:
+        arg, label = "--box-low-rank", "LOW_RANK_BOX"
     result = subprocess.run([exe, arg], input="\n".join(lines)+"\n",
                             text=True, capture_output=True, check=True, timeout=120)
     successes = complete = 0
@@ -466,6 +486,11 @@ def check(exe, guided, interior=False, affine=False, joint=False, quadratic=Fals
 
     assert truth["square"][-1] == (-1, 1) and expected["square", 0, 0][-1][1]
     assert truth["square"][0] == (-1, 2) and truth["edge"][0] == (Q(-25, 16), 1)
+    if low_rank:
+        for name, (lo, hi) in {"rank2": (Q(-361, 12), -24), "parallel": (-27, -24),
+                               "rank3": (Q(-196, 3), -54), "reverse": (24, Q(361, 12))}.items():
+            assert truth[name][-5] == (lo, hi)
+            assert expected[name, 0, 0][-5][0] == (rounded_pair(Q(lo))[0], rounded_pair(Q(hi))[1])
     if quadratic:
         for name in ("third", "veto", "concave", "pinned"):
             lo, hi = truth[name][0]
@@ -557,16 +582,71 @@ def check(exe, guided, interior=False, affine=False, joint=False, quadratic=Fals
     return costs, excess
 
 
+def check_roots(exe):
+    """Compare both native clients with continuous extrema at depth zero."""
+    rng = random.Random(20261226)
+    data = []
+    for i in range(96):
+        n = 2+i%4
+        x = [(-1, 1)]*n
+        if n > 2 and i%3 == 0:
+            x[-1] = (0, 0)
+        w = [tuple(rng.randint(-4, 4) for _ in x) for _ in range(2)]
+        if i%6 == 0:
+            w[1] = tuple(2*a for a in w[0])
+        if i%7 == 0:
+            w[0] = tuple(a*0.1 for a in w[0])
+        if i%8 == 0:
+            w[1] = tuple(-a for a in w[0])
+        b = [sum(map(abs, row))+1 for row in w]
+        if i%5 == 0:
+            b[1] *= -1
+        v = [rng.choice([-1, 1]), rng.choice([-2, 0, 2])]
+        target = sum((max(0, a)+1)*j for a, j in zip(b, v, strict=True))+rng.randint(-3, 3)
+        data.append(net(x, w, b, [(1, 0), (0, 1)], [1, 1], v, 0, target))
+    # The last ratio 1 / 2^-1074 overflows after two successful pivots.
+    data.append(net([(1, 2)]*3, [(1, 1, 2**-1074), (3, 2, 1)], [0, 0],
+                    [(1, 0), (0, 1)], [0, 0], [0, 1], 0, 17))
+    lines = [request_line(d, i%4, 0, 0) for i, d in enumerate(data)]
+
+    def run(mode):
+        res = subprocess.run([exe, "--box-"+mode], input="\n".join(lines)+"\n",
+                             text=True, capture_output=True, check=True, timeout=120)
+        for line in res.stdout.splitlines():
+            tag, pairs, env, status, _, _ = line.split()
+            assert tag == mode.upper().replace("-", "_")+"_BOX" and env == "restored"
+            assert status in ("clean", "denormal") and pairs != "none"
+            yield [tuple(map(int, p.split(":"))) for p in pairs.split(",")]
+
+    total = narrower = old = new = 0
+    for d, before, after in zip(data, run("quadratic"), run("low-rank"), strict=True):
+        if d is data[-1]:
+            assert before[-5] == after[-5]
+        ref = reference(d, True, True, True, True, True, True)(0, 0)
+        for t, a, b, (pair, _) in zip(continuous(d), before, after, ref, strict=True):
+            assert b == pair and inside(t, decoded(b)) and inside(decoded(b), decoded(a))
+            if d is data[-1]:
+                continue
+            best = decoded((rounded_pair(t[0])[0], rounded_pair(t[1])[1]))
+            total += 1
+            narrower += decoded(b) != decoded(a)
+            old += decoded(a) == best
+            new += decoded(b) == best
+    assert new > old
+    print(f"PASS support sweep: {narrower}/{total} narrower, tightest binary64 pairs "
+          f"{old} -> {new}, overflow fallback preserved")
+
+
 def compare(label, old, new):
     for key, before in old.items():
         cap, tol = key
         pairs = list(zip(before, new[key], strict=True))
         narrower = sum(a > b for a, b in pairs)
         wider = sum(a < b for a, b in pairs)
-        reduction = 1-sum(new[key])/sum(before)
         assert narrower > 0 and (cap != 0 or wider == 0)
         print(f"Dense {label}, cap {cap}, tolerance {tol}: {narrower}/{len(pairs)} "
-              f"narrower, {wider} wider, total excess width down {float(reduction):.2%}")
+              f"narrower, {wider} wider, summed excess width "
+              f"{float(sum(before)):.6g} -> {float(sum(new[key])):.6g}")
 
 
 if __name__ == "__main__":
@@ -582,6 +662,9 @@ if __name__ == "__main__":
     quadratic, quad_excess = check(sys.argv[1], True, True, True, True, True)
     assert quadratic["third", 0, 4] < joint["third", 0, 4]
     assert quadratic["pinned", 0, 4] < joint["pinned", 0, 4]
+    _, rank_excess = check(sys.argv[1], True, True, True, True, True, True)
     compare("affine vs interior", old, new)
     compare("joint vs affine", new, joint_excess)
     compare("quadratic vs joint", joint_excess, quad_excess)
+    compare("low rank vs quadratic", quad_excess, rank_excess)
+    check_roots(sys.argv[1])
