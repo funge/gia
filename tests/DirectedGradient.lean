@@ -1,3 +1,4 @@
+import GradientQuadratic
 import GradientJoint
 import GradientAffine
 import GradientInterior
@@ -277,6 +278,37 @@ theorem joint_products :
     joint 1 0 6 (.weight₂ 0 0) = some (-9,-8) ∧
     joint (-1) 2 (5/2) (.weight₁ 0 0) = some (-25/16,1) ∧
     joint (-1) 1 0 .bias = none := by
+  decide +kernel
+
+noncomputable def quotient (a b : Bounds ℚ) : Option (Bounds ℚ) :=
+  if b.hi < 0 ∨ 0 < b.lo then engine.mul a ⟨1/b.hi,1/b.lo⟩ else none
+
+noncomputable def quadratic (w y bias target : ℚ) : Option (ℚ × ℚ) := Id.run do
+  let some g := GradientQuadratic.evaluate (n := 2) (h := 1) (k := 1) engine quotient
+    (fun _ => some 0) (fun _ i => if i = 0 then w else y) (fun _ => bias)
+    (fun _ _ => 1) (fun _ => 0) (fun _ => 1) 0 target (fun _ => ⟨1,2⟩) | return none
+  let r := g (.weight₁ 0 0)
+  return some (r.lo,r.hi)
+
+-- Convex and concave vertices at 4/3, then a monotone y selecting
+-- different faces for the minimum and maximum on [1,2]².
+set_option maxHeartbeats 4000000 in
+theorem quadratic_extrema :
+    quadratic 3 0 0 8 = some (-16/3,-4) ∧
+    quadratic (-3) 0 8 0 = some (4,16/3) ∧
+    quadratic 3 (-1) 0 7 = some (-27/4,-4) ∧
+    quadratic 1 (-1) 1 0 = none := by
+  decide +kernel
+
+-- A flat product needs no division. Uncertain curvature and an
+-- unavailable quotient must not be mistaken for this flat case.
+noncomputable def testSlice (u : Bounds ℚ) : Option (ℚ × ℚ) := Id.run do
+  let some r := GradientQuadratic.parabola engine (fun _ _ => none)
+    ⟨2,2⟩ ⟨1,1⟩ u ⟨1,1⟩ ⟨1,2⟩ | return none
+  return some (r.lo,r.hi)
+
+theorem curvature_guard :
+    testSlice ⟨0,0⟩ = some (4,6) ∧ testSlice ⟨0,1⟩ = none ∧ testSlice ⟨1,1⟩ = none := by
   decide +kernel
 
 end GeneralizedIntervalArithmetic.DirectedGradientChecks

@@ -735,3 +735,9 @@ name = "GradientJointProgram"
 
 [[lean_lib]]
 name = "GradientJoint"
+
+[[lean_lib]]
+name = "GradientQuadraticProgram"
+
+[[lean_lib]]
+name = "GradientQuadratic"

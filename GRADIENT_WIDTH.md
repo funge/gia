@@ -952,3 +952,104 @@ requests per strategy. The one-axis and joint clients each returned
 1,996 enclosures and 324 expected unknowns. Fully certified requests
 rose from 1,076 to 1,392. These are regression counts across repeated
 caps and tolerances.
+
+## Quadratic gradient bounds on monotone faces
+
+For x(3x − 8) on [1, 2], the joint client gives [−23/4, −4].
+The minimum is −16/3 at x = 4/3. Neither number is representable in
+binary64. The optional `--box-quadratic` client bounds the vertex
+value directly and gives [−5.333333333333334, −4] at the root.
+This is the tightest possible binary64 enclosure, though the lower
+endpoint still cannot certify zero error. The request format matches
+`--box-joint` and the response tag is `QUADRATIC_BOX`.
+
+### Choosing the faces
+
+The [program](GradientQuadraticProgram.lean) reuses the joint table
+of affine forms. For a product A(x)B(x) with slopes u and v it bounds
+each Dᵢ = uᵢ B(X) + vᵢ A(X) over the original box X. If Dᵢ is
+nonnegative, the minimum can be sought at the lower endpoint of
+coordinate i and the maximum at the upper endpoint. If Dᵢ is
+nonpositive the choices reverse. A mixed sign leaves the axis free.
+The [Lean proof](GradientQuadratic.lean) justifies fixing all such
+coordinates simultaneously by the identity
+
+    A(x)B(x) − A(y)B(y) = ∑ᵢ (uᵢ B(x) + vᵢ A(y)) (xᵢ − yᵢ).
+
+The same real coefficients work at both inputs. Each mixed coefficient
+in parentheses belongs to Dᵢ, so every term has the required sign
+when moving from a minimizing face or toward a maximizing face.
+For x(3x − y − 7) on [1, 2]² the y derivative is −x. Fixing y at
+2 for the minimum and 1 for the maximum leaves two quadratics in x.
+
+### Bounding the remaining product
+
+On each face, keep one varying coordinate t in both factors, preferring
+the first axis where neither slope is certified zero. The other free
+coordinates enter interval intercepts a and b. Setting t to zero in
+the affine forms computes these intercepts algebraically, even if zero
+lies outside the input box. The network is only evaluated on its domain.
+If no direction was fixed, the program uses the original box once.
+
+For (a + ut)(b + vt), take the hull of the two endpoint products and
+the unconstrained vertex value
+
+    −((u b − v a)/2)² / (u v).
+
+`chord_vertex` uses the endpoint chord for one side and a completed
+square for the other. This covers both signs of curvature. Including
+an exterior vertex is safe and can add width. Several free coordinates
+can also leave dependence between the two intercepts. The directed
+operation count per product grows linearly with the input dimension.
+
+Exact zero curvature needs only the endpoints. An uncertain curvature
+containing zero rules out division. If the slice fails, the independent
+product on the face is still available. If the entire attempt fails,
+the joint bound stands. Biases and singleton bounds skip this pass.
+The original strict ReLU sign checks still apply.
+
+`improves` proves that every successful joint enclosure on a nonempty
+box survives and that each new interval lies inside its joint interval
+on that box. `evaluate_sound` connects all six blocks of the total
+derivative to the existing adaptive accuracy and nesting proofs.
+These theorems assume the joint client's contracts and sound directed
+division. The compiled adapter is tested separately.
+
+### Measurements against the joint client
+
+The [native tests](hardware/check_box.py) check raw endpoints against
+a [directed replay](hardware/check_quadratic.py) and compare enclosures
+with the exact rational extrema. Each variable below ranges over [1, 2].
+
+| Coefficient | Joint at root | Quadratic at root | Exact |
+| --- | --- | --- | --- |
+| x(3x − 8) | [−23/4, −4] | [−5.333333333333334, −4] | [−16/3, −4] |
+| x(8 − 3x) | [4, 23/4] | [4, 5.333333333333334] | [4, 16/3] |
+| x(3x − y − 7) | [−7, −4] | [−27/4, −4] | [−27/4, −4] |
+
+On the last network all seven coefficients certify at zero tolerance
+at the root. At depth cap four this cuts directed interval operations
+from 10,440 to 585. On x(x − y − 1/2) the joint client already
+certifies at the root and the extra work raises the count from 346 to 566.
+
+For the eight seeded dense networks the comparison covers 184
+coefficients. Excess width is the returned width minus the exact
+continuous width, summed over the same coefficients for both clients.
+
+| Depth cap | Tolerance | Narrower | Wider | Excess width reduction | Certified, joint → quadratic | Directed operations, joint → quadratic |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 1/4 | 107 | 0 | 95.20% | 152 → 184 | 12,776 → 23,776 |
+| 4 | 1/4 | 105 | 6 | 85.39% | 177 → 184 | 297,845 → 24,144 |
+| 4 | 0 | 125 | 0 | 97.81% | 0 → 0 | 378,208 → 671,796 |
+
+At tolerance 1/4 the quadratic client stops at the root on all eight
+networks. The joint client sometimes subdivides further, leaving six
+final intervals narrower than their quadratic counterparts. The largest
+quadratic endpoint error among those six is about 0.0591. At zero
+tolerance neither client certifies any of the 184 coefficients by
+depth four, and the extra arithmetic increases the total cost.
+
+Across four caller rounding modes on arm64, each client returned
+2,136 enclosures and 324 expected unknowns in 2,460 requests.
+Fully certified requests rose from 1,472 to 1,676 across the tested
+depth caps and tolerances.

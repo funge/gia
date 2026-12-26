@@ -187,6 +187,11 @@ The [joint client](GRADIENT_WIDTH.md#joint-affine-bounds-in-all-input-coordinate
 retains coefficients for every input and combines the factors before
 squaring. On [1, 2]² it recovers the exact range [−25/16, 1] for
 x(x − y − 1/2) at the root.
+The [quadratic client](GRADIENT_WIDTH.md#quadratic-gradient-bounds-on-monotone-faces)
+fixes monotone coordinates at their extremal endpoints and keeps one
+remaining coordinate symbolic in both factors. For x(3x − y − 7) on
+[1, 2]² it gives [−27/4, −4] at the root, including the minimum
+at (3/2, 2).
 
 ### Proved examples
 

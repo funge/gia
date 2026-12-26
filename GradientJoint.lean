@@ -32,7 +32,7 @@ private theorem input_sound (s : Valid decode e) (i : Fin n) :
     split <;> first | exact singleton s.one | exact singleton s.zero
   · simp [predict,IntervalDotProduct.dot,ite_mul]
 
-private theorem range_sound (s : Valid decode e) (hx : x ∈ domain decode X)
+theorem range_sound (s : Valid decode e) (hx : x ∈ domain decode X)
     (ha : Represents decode x A a) {R : Bounds F} (hr : range e X A = some R) :
     Contains decode R a := by
   obtain ⟨w,c,hw,hc,rfl⟩ := ha
@@ -247,10 +247,10 @@ theorem entries_sound (s : Valid decode e) (m : GradientAffine.Model decode p t 
   · exact ⟨_,_,err,(hm l).2,rfl⟩
   · exact err
 
-private def Better (decode : F → Option ℝ) (z : ℝ) (P R : Bounds F) : Prop :=
+def Better (decode : F → Option ℝ) (z : ℝ) (P R : Bounds F) : Prop :=
   Contains decode R z ∧ region decode R ⊆ region decode P
 
-private theorem keep {P : Bounds F} (h : Contains decode P a) : Better decode a P P :=
+theorem keep {P : Bounds F} (h : Contains decode P a) : Better decode a P P :=
   ⟨h,Set.Subset.rfl⟩
 
 private theorem narrow (s : Valid decode e) {P R : Bounds F}
@@ -260,7 +260,7 @@ private theorem narrow (s : Valid decode e) {P R : Bounds F}
   rw [intersect_region s hp hr]
   exact ⟨⟨hp,hr⟩,Set.inter_subset_left⟩
 
-private theorem retain_sound (s : Valid decode e) {P R : Bounds F} {o : Option (Bounds F)}
+theorem retain_sound (s : Valid decode e) {P R : Bounds F} {o : Option (Bounds F)}
     (hp : Better decode a P R) (ho : ∀ B, o = some B → Contains decode B a) :
     Better decode a P (retain e R o) := by
   cases o with
@@ -303,13 +303,13 @@ private theorem tighten_sound (s : Valid decode e) (hx : x ∈ domain decode X)
     exact retain_sound s (retain_sound s (keep hp) (fun _ h => s.ops.mul _ _ _ _ _ h hl hm))
       (fun _ h => polar_sound s hx hy hz h)
 
-private theorem improve_sound (s : Valid decode e) (hx : x ∈ domain decode X)
-    {P : Coord n h k → Bounds F} {G : Coord n h k → Entry F n} {f : Coord n h k → ℝ}
+theorem mapEntries_sound {P : Coord n h k → Bounds F} {f : Coord n h k → ℝ}
+    {step : Coord n h k → Option (Bounds F)}
     (hp : ∀ q, Contains decode (P q) (f q))
-    (hg : ∀ q, Value decode x (G q) (f q)) :
-    ∀ q, Better decode (f q) (P q) (improve e X P G q) := by
-  generalize he : improve e X P G = R
-  simp only [improve,Bind.bind,Pure.pure] at he
+    (hs : ∀ q R, step q = some R → Better decode (f q) (P q) R) :
+    ∀ q, Better decode (f q) (P q) (mapEntries (m := Id) P step q) := by
+  generalize he : mapEntries (m := Id) P step = R
+  simp only [mapEntries,Bind.bind,Pure.pure] at he
   split at he
   case h_2 => subst R; exact fun q => keep (hp q)
   rename_i W hW
@@ -330,14 +330,14 @@ private theorem improve_sound (s : Valid decode e) (hx : x ∈ domain decode X)
   rename_i c hc
   subst R
   rintro (⟨j,i⟩ | ⟨j⟩ | ⟨l,j⟩ | ⟨l⟩ | ⟨l⟩ | _)
-  · exact tighten_sound s hx (hp _) (hg _)
+  · exact hs _ _
       (DirectedRelu.collect_sound (DirectedRelu.collect_sound hW j) i)
-  · exact tighten_sound s hx (hp _) (hg _) (DirectedRelu.collect_sound hb j)
-  · exact tighten_sound s hx (hp _) (hg _)
+  · exact hs _ _ (DirectedRelu.collect_sound hb j)
+  · exact hs _ _
       (DirectedRelu.collect_sound (DirectedRelu.collect_sound hU l) j)
-  · exact tighten_sound s hx (hp _) (hg _) (DirectedRelu.collect_sound hd l)
-  · exact tighten_sound s hx (hp _) (hg _) (DirectedRelu.collect_sound hv l)
-  · exact tighten_sound s hx (hp _) (hg _) hc
+  · exact hs _ _ (DirectedRelu.collect_sound hd l)
+  · exact hs _ _ (DirectedRelu.collect_sound hv l)
+  · exact hs _ _ hc
 
 open ReluTwoHidden (loss pairing gradient)
 variable {pick : Box F n → Option (Fin n)}
@@ -352,13 +352,16 @@ theorem improves (s : Valid decode e) (m : GradientAffine.Model decode p t W bia
       ∀ q, Contains decode (R q) (q.get (gradient p x t)) ∧
         region decode (R q) ⊆ region decode (P q) := by
   have hp := (GradientAffine.evaluate_sound (pick := pick) s m X P hr x hx).2
-  simp only [evaluate,Bind.bind,Pure.pure,hr]
+  simp only [evaluate,evaluateWith,Bind.bind,Pure.pure,hr]
   split
   case isFalse => exact ⟨_,rfl,fun q => keep (hp q)⟩
   split
   case h_2 => exact ⟨_,rfl,fun q => keep (hp q)⟩
   rename_i G hG
-  exact ⟨_,rfl,improve_sound s hx hp (entries_sound s m hx hG)⟩
+  have hg := entries_sound s m hx hG
+  refine ⟨_,rfl,?_⟩
+  exact mapEntries_sound (step := fun q => tighten e X (P q) (G q)) hp
+    (fun q _ => tighten_sound s hx (hp q) (hg q))
 
 /-- The shared box traversal can use arbitrary samples and split plans
 with this evaluator, including its endpoint certificates and nesting. -/
@@ -368,7 +371,7 @@ theorem evaluate_sound (s : Valid decode e) (m : GradientAffine.Model decode p t
       (evaluate e pick W bias U d v c T) := by
   intro X R hr x hx
   cases hP : GradientAffine.evaluate e pick W bias U d v c T X with
-  | none => simp [evaluate,Bind.bind,Pure.pure,hP] at hr
+  | none => simp [evaluate,evaluateWith,Bind.bind,Pure.pure,hP] at hr
   | some P =>
     obtain ⟨G,hG,h⟩ := improves s m hP hx
     cases Option.some.inj (hG.symm.trans hr)

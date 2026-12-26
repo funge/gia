@@ -1,3 +1,4 @@
+import GradientQuadraticProgram
 import GradientJointProgram
 import GradientAffineProgram
 import GradientInteriorProgram
@@ -1017,11 +1018,11 @@ private def boxPlan {n h k : Nat} (ops : DirectedGradient.Engine Float IO) (tol 
 
 inductive Request where
   | forward | backprop | batchSum | batchMean | twoHidden | refine | uniformCount | adaptive | certify
-  | box | guidedBox | interiorBox | affineBox | jointBox
+  | box | guidedBox | interiorBox | affineBox | jointBox | quadraticBox
   deriving BEq
 
 private def Request.interior (r : Request) : Bool :=
-  r == .interiorBox || r == .affineBox || r == .jointBox
+  r == .interiorBox || r == .affineBox || r == .jointBox || r == .quadraticBox
 
 private def Request.guided (r : Request) : Bool := r == .guidedBox || r.interior
 
@@ -1039,6 +1040,11 @@ private def boxGradient {n h k : Nat} (request : Request) (depth : Nat) (counter
         (fun l j => units (U l j)) (fun l => units (d l)) (fun l => units (v l)))
     else none
   let eval := match request, hint with
+    | .quadraticBox, some f =>
+      let div := fun a b => do
+        counter.modify (· + 1)
+        divide a b
+      GradientQuadratic.evaluate ops div (GradientInterior.axis? units f) W b U d v c t
     | .jointBox, some f => GradientJoint.evaluate ops (GradientInterior.axis? units f) W b U d v c t
     | .affineBox, some f => GradientAffine.evaluate ops (GradientInterior.axis? units f) W b U d v c t
     | _, _ => GradientBox.evaluate ops W b U d v c t
@@ -1194,6 +1200,7 @@ def serve (request : Request) : IO Unit := do
       | .certify => "CERTIFY"
       | .box => "BOX"
       | .guidedBox => "GUIDED_BOX"
+      | .quadraticBox => "QUADRATIC_BOX"
       | .jointBox => "JOINT_BOX"
       | .affineBox => "AFFINE_BOX"
       | .interiorBox => "INTERIOR_BOX"
@@ -1213,6 +1220,7 @@ def main (args : List String) : IO Unit := do
   if args == ["--dot"] then DotNative.serve
   else if args == ["--relu"] then ReluNative.serve .forward
   else if args == ["--backprop"] then ReluNative.serve .backprop
+  else if args == ["--box-quadratic"] then ReluNative.serve .quadraticBox
   else if args == ["--box-joint"] then ReluNative.serve .jointBox
   else if args == ["--box-affine"] then ReluNative.serve .affineBox
   else if args == ["--box-interior"] then ReluNative.serve .interiorBox
