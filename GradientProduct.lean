@@ -18,7 +18,7 @@ def range (a b : QAffine) : QInterval :=
   (LinearInterval.exact (a.productChord b)).hull.hull
     (.point (a.valueRat (candidate a b) * b.valueRat (candidate a b)))
 
-private theorem clamp_sq (r t : ℝ) (ht : t ∈ Set.Icc (0:ℝ) 1) :
+theorem clamp_sq (r t : ℝ) (ht : t ∈ Set.Icc (0:ℝ) 1) :
     (max 0 (min 1 r) - r)^2 ≤ (t - r)^2 := by
   rcases le_total r 0 with h | h
   · rw [min_eq_right (h.trans zero_le_one), max_eq_left h]

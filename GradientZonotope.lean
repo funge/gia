@@ -11,10 +11,10 @@ def Supports (l h w y : Vec n) : Prop :=
   ∀ j, y j ∈ Set.Icc (l j) (h j) ∧
     ∀ t ∈ Set.Icc (l j) (h j), w j * t ≤ w j * y j
 
-private noncomputable def tip (l h w v : ℝ) :=
+noncomputable def tip (l h w v : ℝ) :=
   if 0 < w ∨ (w = 0 ∧ 0 < v) then h else l
 
-private theorem best {l h w v : ℝ} (hl : l ≤ h) :
+theorem best {l h w v : ℝ} (hl : l ≤ h) :
     tip l h w v ∈ Set.Icc l h ∧ ∀ t ∈ Set.Icc l h, w*t ≤ w*tip l h w v := by
   unfold tip
   split
@@ -55,13 +55,24 @@ private theorem low {l h w v t r : ℝ} (ht : t ∈ Set.Icc l h)
 
 variable {l h x : Vec n}
 
+/-- Ties in the support functional are resolved in opposite B directions. -/
+noncomputable def endpoint (l h w v : Vec n) (high : Bool) : Vec n :=
+  fun j => tip (l j) (h j) (w j) (if high then v j else -v j)
+
+noncomputable def path (l h w v : Vec n) (t : ℝ) : Vec n :=
+  fun j => (1-t)*endpoint l h w v false j + t*endpoint l h w v true j
+
+def OnSegment (l h w v y : Vec n) : Prop :=
+  ∃ t ∈ Set.Icc (0:ℝ) 1, y = path l h w v t
+
 /-- In the plane (B,A), intersect the vertical line B = B(x) with the
 upper boundary. A supporting slope is one of the generator ratios.
 Tied generators move together between the two ends of the support face. -/
-theorem support (u v : Vec n) (d : ℝ) (hx : ∀ j, x j ∈ Set.Icc (l j) (h j))
+theorem support_segment (u v : Vec n) (d : ℝ) (hx : ∀ j, x j ∈ Set.Icc (l j) (h j))
     (hv : ∃ j, v j ≠ 0) :
     ∃ i y, v i ≠ 0 ∧ Supports l h (fun j => u j - u i / v i * v j) y ∧
-      predict v d y = predict v d x := by
+      predict v d y = predict v d x ∧
+      OnSegment l h (fun j => u j - u i / v i * v j) v y := by
   classical
   let S := Finset.univ.filter fun i => v i ≠ 0
   have mem (i) : i ∈ S ↔ v i ≠ 0 := by simp [S]
@@ -99,7 +110,7 @@ theorem support (u v : Vec n) (d : ℝ) (hx : ∀ j, x j ∈ Set.Icc (l j) (h j)
       exact fun j => low (hx j) (fun hn => le_of_not_gt fun hg =>
         hu ⟨j,Finset.mem_filter.mpr ⟨(mem j).mpr hn,hg⟩⟩)
   obtain ⟨p,q,hp,hq,hs,he⟩ := (Convex.mem_Icc (hLx.trans hxH)).mp ⟨hLx,hxH⟩
-  refine ⟨i,fun j => p*L i j + q*H i j,(mem i).mp his,?_,?_⟩
+  refine ⟨i,fun j => p*L i j + q*H i j,(mem i).mp his,?_,?_,?_⟩
   · intro j
     have mix (a b c : ℝ) (ha : a ≤ b) (hb : a ≤ c) : a ≤ p*b + q*c := by
       calc
@@ -120,15 +131,29 @@ theorem support (u v : Vec n) (d : ℝ) (hx : ∀ j, x j ∈ Set.Icc (l j) (h j)
     simp_rw [mul_left_comm (v _) p, mul_left_comm (v _) q]
     linear_combination -d * hs
 
+  · refine ⟨q,⟨hq,by linarith⟩,?_⟩
+    rw [show p = 1-q by linarith]
+    rfl
+
+theorem support (u v : Vec n) (d : ℝ) (hx : ∀ j, x j ∈ Set.Icc (l j) (h j))
+    (hv : ∃ j, v j ≠ 0) :
+    ∃ i y, v i ≠ 0 ∧ Supports l h (fun j => u j - u i / v i * v j) y ∧
+      predict v d y = predict v d x := by
+  obtain ⟨i,y,hi,hy,he,_⟩ := support_segment u v d hx hv
+  exact ⟨i,y,hi,hy,he⟩
+
 noncomputable def side (upper : Bool) (a : ℝ) := if upper then a else -a
 
 /-- At fixed B, support A from either side. No sign assumption on B. -/
-theorem boundary (u v : Vec n) (c d : ℝ) (upper : Bool)
+theorem boundary_segment (u v : Vec n) (c d : ℝ) (upper : Bool)
     (hx : ∀ j, x j ∈ Set.Icc (l j) (h j)) (hv : ∃ j, v j ≠ 0) :
     ∃ i y, v i ≠ 0 ∧ Supports l h (fun j => side upper (u j - u i / v i * v j)) y ∧
-      predict v d y = predict v d x ∧ side upper (predict u c x) ≤ side upper (predict u c y) := by
-  obtain ⟨i,y,hi,hs,he⟩ := support (fun j => side upper (u j)) v d hx hv
-  refine ⟨i,y,hi,?_,he,?_⟩
+      predict v d y = predict v d x ∧ side upper (predict u c x) ≤ side upper (predict u c y) ∧
+      OnSegment l h (fun j => side upper (u j - u i / v i * v j)) v y := by
+  obtain ⟨i,y,hi,hs,he,ht⟩ := support_segment (fun j => side upper (u j)) v d hx hv
+  have seg : OnSegment l h (fun j => side upper (u j - u i / v i * v j)) v y := by
+    cases upper <;> simpa [side,neg_div,neg_mul,sub_eq_add_neg,add_comm] using ht
+  refine ⟨i,y,hi,?_,he,?_,seg⟩
   · cases upper <;> simpa [side,neg_div,neg_mul,sub_eq_add_neg,add_comm] using hs
   have hm := Finset.sum_le_sum (s := Finset.univ) fun j _ => (hs j).2 _ (hx j)
   simp only [sub_mul,Finset.sum_sub_distrib,mul_assoc,← Finset.mul_sum] at hm
@@ -138,5 +163,12 @@ theorem boundary (u v : Vec n) (c d : ℝ) (upper : Bool)
   rw [eq] at hm
   have hl := (sub_le_sub_iff_right _).mp hm
   cases upper <;> simp [side,predict,IntervalDotProduct.dot] at hl ⊢ <;> linarith
+
+theorem boundary (u v : Vec n) (c d : ℝ) (upper : Bool)
+    (hx : ∀ j, x j ∈ Set.Icc (l j) (h j)) (hv : ∃ j, v j ≠ 0) :
+    ∃ i y, v i ≠ 0 ∧ Supports l h (fun j => side upper (u j - u i / v i * v j)) y ∧
+      predict v d y = predict v d x ∧ side upper (predict u c x) ≤ side upper (predict u c y) := by
+  obtain ⟨i,y,hi,hy,he,ha,_⟩ := boundary_segment u v c d upper hx hv
+  exact ⟨i,y,hi,hy,he,ha⟩
 
 end GeneralizedIntervalArithmetic.GradientZonotope
