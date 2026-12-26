@@ -259,6 +259,73 @@ theorem assess_sound (s : Valid decode e) (se : EvalSound decode ok f eval)
   exact gather_sound (sides := sides) s se hx q h (fun r => ⟨(G r).hi,(G r).lo⟩)
     (evidence_of_mem ((se X G hG x hx').2 q) (h x hx'))
 
+/-- The only extra decoding requirement is that accepted words be finite.
+There is no premise about the accuracy of any proposed stationary point. -/
+def FiniteSound (decode : F → Option ℝ) (finite : F → Bool) : Prop :=
+  ∀ v, finite v = true → ∃ z, decode v = some z
+
+variable {finite : F → Bool} {suggest : Suggest F Q n}
+
+theorem edgePoint_sound (s : Valid decode e) (sf : FiniteSound decode finite)
+    (hx : (domain decode X).Nonempty) {p : Trial F n} (hp : interior e finite X p = true) :
+    ∃ z ∈ domain decode X, z ∈ domain decode (edgePoint X p) := by
+  simp only [interior, Bool.and_eq_true] at hp
+  obtain ⟨v,hv⟩ := sf p.value hp.1.1
+  obtain ⟨x,hx,hy⟩ := corner hx p.side
+  obtain ⟨l,u,hl,hu,_⟩ := hx p.axis
+  have h₁ := (s.lt _ _ _ _ hl hv).mp hp.1.2
+  have h₂ := (s.lt _ _ _ _ hv hu).mp hp.2
+  refine ⟨Function.update x p.axis v,?_,?_⟩
+  · intro i
+    by_cases hi : i = p.axis
+    · subst i
+      rw [Function.update_self]
+      exact ⟨_,_,hl,hu,h₁.le,h₂.le⟩
+    · simpa [Function.update_of_ne hi] using hx i
+  · intro i
+    by_cases hi : i = p.axis
+    · subst i
+      simpa [edgePoint] using singleton hv
+    · simpa [edgePoint,hi] using hy i
+
+theorem probe_bounds (finite : F → Bool) (ps : List (Trial F n)) (G : Table F Q) (q : Q) :
+    (probe e finite eval X ps G q).box = (G q).box := by
+  induction ps generalizing G with
+  | nil => rfl
+  | cons p ps ih =>
+    simp only [probe, Bind.bind]
+    split <;> rw [ih]
+
+theorem probe_sound (s : Valid decode e) (sf : FiniteSound decode finite)
+    (se : EvalSound decode ok f eval) (hx : (domain decode X).Nonempty)
+    (ps : List (Trial F n)) (hG : Sound decode ok f X P) :
+    Sound decode ok f X (probe e finite eval X ps P) := by
+  induction ps generalizing P with
+  | nil => exact hG
+  | cons p ps ih =>
+    simp only [probe, Bind.bind]
+    split
+    · rename_i hp
+      apply ih
+      refine ⟨hG.valid,hG.bounds,?_⟩
+      intro q l u h
+      cases he : eval (edgePoint X p) with
+      | none => exact hG.evidence q l u h
+      | some R =>
+        obtain ⟨z,hz,hz'⟩ := edgePoint_sound s sf hx hp
+        exact pool_sound s (hG.evidence q l u h)
+          (evidence_of_mem ((se _ R he z hz').2 q) (h z hz))
+    · exact ih hG
+
+theorem visit_sound (s : Valid decode e) (sf : FiniteSound decode finite)
+    (se : EvalSound decode ok f eval) (hx : (domain decode X).Nonempty)
+    (hr : visit e finite suggest sides eval X = some P) : Sound decode ok f X P := by
+  simp only [visit,Bind.bind,Pure.pure] at hr
+  split at hr <;> try contradiction
+  rename_i G hg
+  cases Option.some.inj hr
+  exact probe_sound s sf se hx _ (assess_sound s se hx hg)
+
 private theorem meet_region (s : Valid decode e) {p r : Cell F} {x : ℝ}
     (hp : Contains decode p.box x) (hr : Contains decode r.box x) :
     region decode (meet e p r).box = region decode p.box ∩ region decode r.box := by
@@ -325,14 +392,15 @@ private theorem merge_sound (s : Valid decode e) (hy : (domain decode Y).Nonempt
       | none => cases Option.some.inj hg; exact child
       | some P => cases Option.some.inj hg; exact meet_sound s (hp P rfl) child
 
-theorem walk_sound (s : Valid decode e) (se : EvalSound decode ok f eval)
+theorem sampling_sound (s : Valid decode e) (sf : FiniteSound decode finite) (se : EvalSound decode ok f eval)
     (hx : (domain decode X).Nonempty) (d : ℕ) :
-    Safe decode ok f X (walkWith e sides eval plan d X) := by
+    Safe decode ok f X (walkSampling e finite suggest sides eval plan d X) := by
   induction d generalizing X with
-  | zero => exact fun _ h => assess_sound s se hx h
+  | zero => exact fun _ h => visit_sound s sf se hx h
   | succ d ih =>
-    have base : Safe decode ok f X (assess e eval X sides) := fun _ h => assess_sound s se hx h
-    simp only [walkWith,Bind.bind,Pure.pure]
+    have base : Safe decode ok f X (visit e finite suggest sides eval X) :=
+      fun _ h => visit_sound s sf se hx h
+    simp only [walkSampling,Bind.bind,Pure.pure]
     split
     · rename_i i _
       split
@@ -447,31 +515,31 @@ private theorem merge_mono (s : Valid decode e) (hy : (domain decode Y).Nonempty
         have b := meet_region s h (old.bounds y hx q)
         exact a.subset.trans ((Set.inter_subset_inter Set.Subset.rfl (sub q)).trans b.symm.subset)
 
-theorem nested (s : Valid decode e) (se : EvalSound decode ok f eval)
+theorem sampling_nested (s : Valid decode e) (sf : FiniteSound decode finite) (se : EvalSound decode ok f eval)
     (hx : (domain decode X).Nonempty) (d : ℕ) :
-    Improves decode (walkWith e sides eval plan d X) (walkWith e sides eval plan (d+1) X) := by
+    Improves decode (walkSampling e finite suggest sides eval plan d X) (walkSampling e finite suggest sides eval plan (d+1) X) := by
   induction d generalizing X with
   | zero =>
-    simp only [walkWith,Bind.bind,Pure.pure]
+    simp only [walkSampling,Bind.bind,Pure.pure]
     split
     · split
       · rename_i v hv
         obtain ⟨hy,hz,eq⟩ := split_domain s hx hv
-        exact merge_le s hy hz eq (walk_sound (sides := sides) (plan := plan) s se hx 0)
-          (walk_sound (sides := sides) (plan := plan) s se hy 0) (walk_sound (sides := sides) (plan := plan) s se hz 0)
+        exact merge_le s hy hz eq (sampling_sound (suggest := suggest) (sides := sides) (plan := plan) s sf se hx 0)
+          (sampling_sound (suggest := suggest) (sides := sides) (plan := plan) s sf se hy 0) (sampling_sound (suggest := suggest) (sides := sides) (plan := plan) s sf se hz 0)
       · exact same _
     · exact same _
   | succ d ih =>
-    conv => rhs; rw [walkWith]
-    conv => lhs; rw [walkWith]
+    conv => rhs; rw [walkSampling]
+    conv => lhs; rw [walkSampling]
     simp only [Bind.bind,Pure.pure]
     split
     · split
       · rename_i v hv
         obtain ⟨hy,hz,eq⟩ := split_domain s hx hv
-        exact merge_mono s hy hz eq (walk_sound (sides := sides) (plan := plan) s se hx 0)
-          (walk_sound s se hy d) (walk_sound s se hz d) (walk_sound s se hy (d+1))
-          (walk_sound s se hz (d+1)) (ih hy) (ih hz)
+        exact merge_mono s hy hz eq (sampling_sound (suggest := suggest) (sides := sides) (plan := plan) s sf se hx 0)
+          (sampling_sound s sf se hy d) (sampling_sound s sf se hz d) (sampling_sound s sf se hy (d+1))
+          (sampling_sound s sf se hz (d+1)) (ih hy) (ih hz)
       · exact same _
     · exact same _
 
@@ -502,6 +570,46 @@ theorem accurate (s : Valid decode e) {tol : F} {ε : ℝ} (ht : decode tol = so
 /-- All six blocks of the total derivative over every independently
 varying real input. A successful bit controls absolute endpoint error
 relative to the full box, without a corner-extrema assumption. -/
+theorem sampling_encloses (s : Valid decode e) (sf : FiniteSound decode finite)
+    {suggest : Suggest F (Coord n h k) n}
+    {W : Fin h → Fin n → F} {b : Fin h → F} {U : Fin k → Fin h → F}
+    {d v : Fin k → F} {c T : F} (p : Params n h k) (t : ℝ)
+    (hw : ∀ j i, decode (W j i) = some (p.1.1 j i))
+    (hb : ∀ j, decode (b j) = some (p.1.2 j))
+    (hu : ∀ l j, decode (U l j) = some (p.2.1 l j))
+    (hd : ∀ l, decode (d l) = some (p.2.2.1 l))
+    (hv : ∀ l, decode (v l) = some (p.2.2.2.1 l))
+    (hc : decode c = some p.2.2.2.2) (ht : decode T = some t)
+    {plan : Box F n → Option (Table F (Coord n h k)) → Option (Fin n)}
+    {cap : ℕ} {G : Table F (Coord n h k)}
+    (hr : walkSampling e finite suggest sides (evaluate e W b U d v c T) plan cap X = some G)
+    {tol : F} {ε : ℝ} (he : decode tol = some ε) (hn : 0 ≤ ε)
+    {x : Fin n → ℝ} (hx : x ∈ domain decode X) :
+    HasFDerivAt (loss x t) (pairing (gradient p x t)) p ∧
+    ∀ q, Contains decode (G q).box (q.get (gradient p x t)) ∧
+      (certified e tol (G q) = true → Accurate decode (G q).box
+        ((fun y => q.get (gradient p y t)) '' domain decode X) ε) := by
+  have se := network_sound s p t hw hb hu hd hv hc ht
+  have hG := sampling_sound (suggest := suggest) (sides := sides) (plan := plan) s sf se ⟨x,hx⟩ cap G hr
+  exact ⟨hG.valid x hx,fun q => ⟨hG.bounds x hx q,accurate s he hn ⟨x,hx⟩ hG q⟩⟩
+
+private theorem noTrials : FiniteSound decode (fun _ => false) := by
+  intro v h
+  contradiction
+
+theorem walk_sound (s : Valid decode e) (se : EvalSound decode ok f eval)
+    (hx : (domain decode X).Nonempty) (d : ℕ) :
+    Safe decode ok f X (walkWith e sides eval plan d X) :=
+  sampling_sound s noTrials se hx d
+
+theorem nested (s : Valid decode e) (se : EvalSound decode ok f eval)
+    (hx : (domain decode X).Nonempty) (d : ℕ) :
+    Improves decode (walkWith e sides eval plan d X) (walkWith e sides eval plan (d+1) X) :=
+  sampling_nested s noTrials se hx d
+
+/-- All six blocks of the total derivative over every independently
+varying real input. A successful bit controls absolute endpoint error
+relative to the full box, without a corner-extrema assumption. -/
 theorem enclose_sound (s : Valid decode e)
     {W : Fin h → Fin n → F} {b : Fin h → F} {U : Fin k → Fin h → F}
     {d v : Fin k → F} {c T : F} (p : Params n h k) (t : ℝ)
@@ -520,8 +628,6 @@ theorem enclose_sound (s : Valid decode e)
     ∀ q, Contains decode (G q).box (q.get (gradient p x t)) ∧
       (certified e tol (G q) = true → Accurate decode (G q).box
         ((fun y => q.get (gradient p y t)) '' domain decode X) ε) := by
-  have se := network_sound s p t hw hb hu hd hv hc ht
-  have hG := walk_sound (sides := sides) (plan := plan) s se ⟨x,hx⟩ cap G hr
-  exact ⟨hG.valid x hx,fun q => ⟨hG.bounds x hx q,accurate s he hn ⟨x,hx⟩ hG q⟩⟩
+  exact sampling_encloses (suggest := fun _ _ => []) s noTrials p t hw hb hu hd hv hc ht hr he hn hx
 
 end GeneralizedIntervalArithmetic.GradientBox

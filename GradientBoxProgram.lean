@@ -118,6 +118,40 @@ def assess (eval : Box F n → m (Option (Q → Bounds F))) (X : Box F n)
   let w ← gather e eval X sides (fun q => ⟨(G q).hi,(G q).lo⟩)
   return some fun q => ⟨G q, w q⟩
 
+/-- A single coordinate may move off a corner. The caller proposes
+a value, never a bound or a gradient. -/
+structure Trial (F : Type) (n : Nat) where
+  side : Fin n → Bool
+  axis : Fin n
+  value : F
+
+abbrev Suggest (F Q : Type) (n : Nat) :=
+  Box F n → Table F Q → List (Trial F n)
+
+def edgePoint (X : Box F n) (p : Trial F n) : Box F n :=
+  fun i => if i = p.axis then point p.value else cornerAt X p.side i
+
+def interior (finite : F → Bool) (X : Box F n) (p : Trial F n) : Bool :=
+  finite p.value && e.lt (X p.axis).lo p.value && e.lt p.value (X p.axis).hi
+
+/-- Failed trials leave the evidence intact. Even a successful trial
+changes only the witness pair, preserving the whole-box enclosure. -/
+@[nospecialize]
+def probe (finite : F → Bool) (eval : Box F n → m (Option (Q → Bounds F))) (X : Box F n) :
+    List (Trial F n) → Table F Q → m (Table F Q)
+  | [], G => pure G
+  | p :: ps, G => do
+    if interior e finite X p then
+      let sample ← eval (edgePoint X p)
+      probe finite eval X ps (fun q => ⟨(G q).box, observe e (G q).evidence q sample⟩)
+    else probe finite eval X ps G
+
+@[nospecialize]
+def visit (finite : F → Bool) (suggest : Suggest F Q n) (sides : Corners n)
+    (eval : Box F n → m (Option (Q → Bounds F))) (X : Box F n) : m (Option (Table F Q)) := do
+  let some G ← assess e eval X sides | return none
+  return some (← probe e finite eval X (suggest X G) G)
+
 def join (L R : Cell F) : Cell F :=
   ⟨hull e.mn e.mx ⟨L.box,R.box⟩, pool e L.evidence R.evidence⟩
 
@@ -140,17 +174,21 @@ def merge (P L R : Option (Table F Q)) : Option (Table F Q) :=
 /-- The plan can stop or choose any coordinate. It never determines
 the cut word or discards a child. All gradient blocks share one tree. -/
 @[nospecialize]
-def walkWith (sides : Corners n) (eval : Box F n → m (Option (Q → Bounds F)))
+def walkSampling (finite : F → Bool) (suggest : Suggest F Q n) (sides : Corners n) (eval : Box F n → m (Option (Q → Bounds F)))
     (plan : Box F n → Option (Table F Q) → m (Option (Fin n))) :
     Nat → Box F n → m (Option (Table F Q))
-  | 0, X => assess e eval X sides
+  | 0, X => visit e finite suggest sides eval X
   | d+1, X => do
-    let P ← assess e eval X sides
+    let P ← visit e finite suggest sides eval X
     let some i ← plan X P | return P
     let some v ← cut e (X i) | return P
-    let L ← walkWith sides eval plan d (lower X i v)
-    let R ← walkWith sides eval plan d (upper X i v)
+    let L ← walkSampling finite suggest sides eval plan d (lower X i v)
+    let R ← walkSampling finite suggest sides eval plan d (upper X i v)
     return merge e P L R
+
+abbrev walkWith (sides : Corners n) (eval : Box F n → m (Option (Q → Bounds F)))
+    (plan : Box F n → Option (Table F Q) → m (Option (Fin n))) :=
+  walkSampling e (fun _ => false) (fun _ _ => []) sides eval plan
 
 /-- Original four-corner policy. -/
 abbrev walk (eval : Box F n → m (Option (Q → Bounds F)))

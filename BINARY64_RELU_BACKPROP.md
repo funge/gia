@@ -176,6 +176,9 @@ uses the signs of the input sensitivities to choose additional samples
 and the absolute contributions of active paths to rank splits.
 For small fixed-mask boxes, the [exact edge evaluator](GRADIENT_WIDTH.md#exact-gradient-extrema-on-box-edges)
 computes both extrema and the rational inputs that attain them.
+The [selective binary64 client](GRADIENT_WIDTH.md#selective-interior-witnesses-in-binary64)
+uses at most two extra directed point evaluations per successful box
+to try to certify coefficients before splitting.
 
 ### Proved examples
 

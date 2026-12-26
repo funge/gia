@@ -639,3 +639,101 @@ Even binary64 data can produce an extremizer between representable
 inputs. On [1, 2], x(3x − 8) reaches −16/3 at 4/3. The reference retains
 both numbers as rationals. A rounded binary64 sample at a nearby input
 would need a separate error bound to establish the same conclusion.
+
+## Selective interior witnesses in binary64
+
+The `--box-interior` client accepts the `--box-guided` request format and
+returns the tag `INTERIOR_BOX`. Both clients start with the same signed
+corners, outer intervals and split priorities. Interior samples can help
+a cell stop earlier. A sample never reduces the outer interval directly.
+
+For example, x(x − 3) on [1, 2] gives [−4, −1] by ordinary interval
+multiplication. Both corners give −2. At tolerance 7/4 the lower gap
+of 2 is too large to certify. Sampling x = 3/2 gives −9/4, so the
+lower gap becomes exactly 7/4 and the upper gap remains 1. The same
+outer interval now passes both tests. At the immediately smaller
+binary64 tolerance the lower gap still fails.
+
+### Selecting the points
+
+[The selector](GradientInteriorProgram.lean) runs only after a successful
+box pass. For each cell it chooses the coordinate with largest absolute
+signed residual slope times current width. If this score vanishes on
+every coordinate, it skips the search. The split policy continues to
+use the sum of absolute path contributions, which can detect cancellation.
+
+Along the chosen axis, consider the edges through the two signed corners.
+A single varying coordinate gives just one edge. On each edge look at
+products with exactly one endpoint gap still open. First-layer weights
+on the axis, second-layer weights and output weights can each supply
+a candidate. Bias gradients are affine under fixed masks.
+
+Integer arithmetic models both affine factors along the edge. For
+C + Bt + At², the stationary parameter is −B/(2A). The selector looks
+for the first strict interior minimum or maximum on that edge whose
+predicted value could close the missing gap. It rounds the input to a
+binary64 word with ties to even. There are at most two additional point
+evaluations per cell, regardless of input dimension. Each evaluation
+provides evidence for the entire gradient. The search can miss useful
+points on other edges or later products.
+
+### What the certificate trusts
+
+[GradientInterior.vertex_sound](GradientInterior.lean) proves the
+stationary-point and threshold claims for the supplied integer factors.
+`suggest_limit` proves the two-point budget. The selector uses a shift
+to convert a binary64 significand into minimum-subnormal units.
+`shiftedUnits_eq` proves agreement with the existing unit decoder.
+
+[GradientBox.sampling_encloses](GradientBox.lean) allows arbitrary
+proposals, including inaccurate guesses. In addition to the existing
+contracts, the finiteness test must accept only decodable values.
+The program checks strict membership after rounding, fixes every other
+coordinate at a box endpoint, and evaluates the network with directed
+operations at the actual word. Failed trials leave the previous evidence
+intact. `probe_bounds` proves that sampling preserves the outer bounds,
+and `sampling_nested` proves nesting for increasing caps under one fixed
+policy. Correctness of the hint model and nearest-word conversion is
+unnecessary for these guarantees.
+
+On [1, 2] the minimum of x(3x − 10) is −25/3 at 5/3. The initial lower
+bound is −14. The binary64 tolerance just above the exact gap 17/3 is
+5.666666666666667. The directed sample at the nearest word to 5/3
+cannot certify it. The next tolerance, 5.666666666666668, succeeds.
+The [native tests](hardware/check_box.py) reconstruct quadratics from
+three exact rational evaluations and check both outcomes.
+
+### Measured work
+
+These cases use depth cap four. Certificate counts refer to the root
+before splitting. Interval operations include the additional directed
+evaluations and exclude integer selection work.
+
+| Case | Tolerance | Guided certified | Interior certified | Guided operations | Interior operations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| x(x − 3) | 7/4 | 3/6 | 6/6 | 169 | 76 |
+| Unequal-width strip | 7/4 | 4/7 | 7/7 | 313 | 145 |
+| x(x − y − 1/2) on [1, 2]² | 23/16 | 4/7 | 5/7 | 926 | 758 |
+| x(3x − 8) | 4.666666666666667 | 3/6 | 4/6 | 391 | 409 |
+
+On the eight seeded dense networks at tolerance 1/4, both clients
+certified 145/184 coefficients at cap four using 102,021 interval
+operations. Searching for witnesses still incurs integer work.
+The choice of policy remains workload dependent.
+
+A local arm64 timing check at cap four illustrates that distinction.
+Median time per request in microseconds includes the test protocol and
+amortized process startup. Each client ran one warmup batch followed by
+seven timed batches in alternating order, with caller mode zero.
+
+| Case | Requests per batch | Guided (µs) | Interior (µs) |
+| --- | ---: | ---: | ---: |
+| x(x − 3), tolerance 7/4 | 400 | 200 | 140 |
+| x(x − y − 1/2), tolerance 23/16 | 200 | 983 | 1,155 |
+| Eight seeded dense networks, tolerance 1/4 | 32 | 12,557 | 14,894 |
+
+Across four caller modes, each policy received the same 2,220 requests.
+Both guided policies returned 1,896 enclosures and 324 expected unknowns.
+Interior witnesses increased the number of fully certified requests
+from 816 to 840. These counts include regressions chosen around stopping
+thresholds and repeated caps, so they do not estimate a general success rate.

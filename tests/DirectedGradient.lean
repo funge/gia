@@ -1,3 +1,4 @@
+import GradientInterior
 import GradientBox
 import AuditPolicy
 
@@ -199,6 +200,49 @@ theorem split_after_cancellation :
     cancelling[0] = ⟨0,0⟩ ∧ cancelling[1] = ⟨0,2⟩ ∧
     Id.run (GradientBox.choose engine Rat.num cancelling
       (fun i => if i = 0 then ⟨0,64⟩ else ⟨0,1⟩)) = some 1 := by decide +kernel
+
+open GradientInterior
+
+/-- The stationary point of x(x−3) closes the lower gap at 7/4.
+A failed pass, a rejected word or an exterior input gives no evidence. -/
+noncomputable def trialResult (v : ℚ) (valid fail : Bool) : Option (ℚ × ℚ × Bool) := Id.run do
+  let eval := GradientBox.evaluate (n := 1) (h := 1) (k := 1) engine
+    (fun _ _ => 1) (fun _ => 0) (fun _ _ => 1) (fun _ => 0) (fun _ => 1) 0 3
+  let run := fun (X : GradientBox.Box ℚ 1) =>
+    if fail && (X 0).lo == v && (X 0).hi == v then none else eval X
+  let some G := GradientBox.visit engine (fun _ => valid)
+      (fun _ _ => [⟨fun _ => false,0,v⟩]) (GradientBox.standard 1) run (fun _ => ⟨1,2⟩)
+    | return none
+  let cell := G (.weight₁ 0 0)
+  return some (cell.box.lo,cell.box.hi,GradientBox.certified engine (7/4) cell)
+
+set_option maxHeartbeats 2000000 in
+theorem interior_evidence :
+    trialResult (3/2) true false = some (-4,-1,true) ∧
+    trialResult (3/2) false false = some (-4,-1,false) ∧
+    trialResult (3/2) true true = some (-4,-1,false) ∧
+    trialResult 1 true false = some (-4,-1,false) ∧
+    trialResult 3 true false = some (-4,-1,false) := by decide +kernel
+
+theorem vertex_controls :
+    vertex ⟨-2,1⟩ ⟨1,1⟩ true (-2) = some (1,2) ∧
+    vertex ⟨-2,1⟩ ⟨1,1⟩ true (-3) = none ∧
+    vertex ⟨2,-1⟩ ⟨1,1⟩ false 2 = some (1,2) ∧
+    vertex ⟨-1,1⟩ ⟨1,1⟩ true 0 = none ∧
+    vertex ⟨2,0⟩ ⟨1,1⟩ false 1 = none := by decide +kernel
+
+-- Executable raw-word checks. The proof of containment makes no
+-- assumption that a proposed point is correctly rounded.
+set_option exponentiation.threshold 2200 in
+#guard
+    nearestWord 1 2 = some 0 ∧
+    nearestWord (-1) 2 = some 0x8000000000000000 ∧
+    nearestWord 3 2 = some 2 ∧
+    nearestWord (2^53-1) 2 = some 0x0010000000000000 ∧
+    nearestWord ((2^54-1)*2^1021) 1 = some 0x4000000000000000 ∧
+    nearestWord (4*2^1074) 3 = some 0x3ff5555555555555 ∧
+    nearestWord (5*2^1074) 3 = some 0x3ffaaaaaaaaaaaab ∧
+    nearestWord (2^2098) 1 = none ∧ nearestWord 0 0 = none
 
 end GeneralizedIntervalArithmetic.DirectedGradientChecks
 

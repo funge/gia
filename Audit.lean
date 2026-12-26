@@ -1,3 +1,4 @@
+import GradientInterior
 import GradientEdgeWitness
 import GradientBox
 import CertifiedGradient
@@ -2295,6 +2296,14 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.predict_difference
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.residual_extrema
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.assess_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientBox.edgePoint_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientBox.probe_bounds
+#audit_axioms GeneralizedIntervalArithmetic.GradientBox.probe_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientBox.sampling_nested
+#audit_axioms GeneralizedIntervalArithmetic.GradientBox.sampling_encloses
+#audit_axioms GeneralizedIntervalArithmetic.GradientInterior.shiftedUnits_eq
+#audit_axioms GeneralizedIntervalArithmetic.GradientInterior.vertex_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientInterior.suggest_limit
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.split_domain
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.walk_sound
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.remaining

@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from check_adaptive import decoded
+from check_dot import rounded_pair
 from check_refinement import Unknown, decode, hull, midpoint, point, select, sub, word
 from check_two_hidden import cases, exact, net, oracle
 from gradient_width import extrema, inside
@@ -58,7 +59,8 @@ def guidance(data):
     paths = [[decode(v[l])*decode(u[l][j])*decode(w[j][i])
               for l in range(len(u)) if y[l] > 0
               for j in range(len(w)) if z[j] > 0] for i in range(len(x))]
-    return [int(sum(col) > 0) for col in paths], [sum(map(abs, col)) for col in paths]
+    slopes = list(map(sum, paths))
+    return [int(v > 0) for v in slopes], [sum(map(abs, col)) for col in paths], slopes
 
 
 def split(box, hint):
@@ -87,7 +89,59 @@ def split(box, hint):
     return best
 
 
-def reference(data, guided):
+def interior_points(data, box, hint, parent, eps):
+    """Recover each quadratic by interpolation at three exact rational points.
+    The compiled selector instead propagates integer affine factors."""
+    n, h, k = len(box), len(data[1]), len(data[3])
+    widths = [decode(b)-decode(a) for a, b in box]
+    scores = [w*abs(s) for w, s in zip(widths, hint[2], strict=True)]
+    if not any(scores):
+        return
+    i = scores.index(max(scores))
+    indices = [j*(n+1)+i for j in range(h)]
+    for l in range(k):
+        offset = h*(n+1)+l*(h+2)
+        indices.extend([*(offset+j for j in range(h)), offset+h+1])
+    targets = []
+    for q in indices:
+        (a, b), upper, lower = parent[q]
+        lo, hi = decode(a)+eps, decode(b)-eps
+        if (upper > lo) != (lower < hi):
+            targets.append((q, upper > lo, lo if upper > lo else hi))
+    if not targets:
+        return
+    sides = [hint[0]]
+    if any(w and j != i for j, w in enumerate(widths)):
+        sides.append([1-j for j in hint[0]])
+    a, b = decoded(box[i])
+    for side in sides:
+        anchor = [pair[j] for pair, j in zip(box, side, strict=True)]
+        p = list(map(decode, anchor))
+        samples = []
+        for val in (a, (a+b)/2, b):
+            p[i] = val
+            samples.append(exact(data, p))
+        for q, low, target in targets:
+            left, mid, right = (Q(row[q]) for row in samples)
+            A = 2*(left+right-2*mid)
+            if not A or (A > 0) != low:
+                continue
+            B = right-left-A
+            t = -B/(2*A)
+            if not 0 < t < 1:
+                continue
+            value = left+t*(B+t*A)
+            if (low and value > target) or (not low and value < target):
+                continue
+            x = a+(b-a)*t
+            raw = min(rounded_pair(x), key=lambda w: (abs(decode(w)-x), w % 2))
+            if a < decode(raw) < b:
+                anchor[i] = raw
+                yield tuple(map(point, anchor))
+                break
+
+
+def reference(data, guided, interior=False):
     hint = guidance(data) if guided else None
     x, *params = data
 
@@ -120,6 +174,14 @@ def reference(data, guided):
     @lru_cache(None)
     def walk(box, cap, eps):
         parent = assess(box)
+        if interior and parent:
+            points = list(interior_points(data, box, hint, parent, eps))
+            assert len(points) <= 2
+            for p in points:
+                sample = run(p)
+                if sample is not None:
+                    parent = [(pair, min(u, decode(b)), max(l, decode(a)))
+                              for (pair, u, l), (a, b) in zip(parent, sample, strict=True)]
         if not cap or (parent and all(ok(cell, eps) for cell in parent)):
             return parent
         children = split(box, hint)
@@ -154,6 +216,14 @@ def fixtures():
     square = [(1, 2)]*2
     for name, bias, target in [('square', 2, 2), ('edge', 2, 2.5), ('kink', 0.5, 2)]:
         yield name, net(square, [(1, -1)], [bias], [(1,)], [0], [1], 0, target)
+    yield 'maximum', net(square, [(-1, 1)], [3], [(1,)], [0], [1], 0, 2.5)
+    yield 'third', net([(1, 2)], [(3,)], [0], [(1,)], [0], [1], 0, 8)
+    yield 'veto', net([(1, 2)], [(3,)], [0], [(1,)], [0], [1], 0, 10)
+    # dW has no stationary point inside the interval. The other blocks
+    # must be able to propose their own interior sample.
+    for bias in (1, 2):
+        yield f'activation{bias}', net([(0, 1)], [(1,)], [bias], [(1,)], [1-bias], [1], 0, 3)
+    yield 'negative', net([(-2, -1)], [(-1,)], [0], [(1,)], [0], [1], 0, 3)
     yield 'recover', net(square, [(1, 1)]*2, [0, 0], [(1, -1)], [1.5], [1], 0, 0)
     yield 'cube', net([(0.1, 0.4), (-1, 2), (-1, 0)], [(1, -1, 0.3), (0.1, 0, -2)],
                       [3, 1], [(1, -0.2), (-1, -1)], [1, -1], [0.3, -1], 1, 2)
@@ -186,14 +256,22 @@ def fixtures():
         yield name, data
 
 
-def check(exe, guided):
+def check(exe, guided, interior=False):
     lines, requests, expected, truth = [], [], {}, {}
     for name, data in fixtures():
-        ref = reference(data, guided)
+        ref = reference(data, guided, interior)
         x, w, b, u, d, v, c, t = data
         tolerances = [0, 0.25, 32] if len(x) >= 2 else [0]
         if name == 'square':
             tolerances.extend([-1, float('nan'), float('inf')])
+        if name in ("edge", "maximum"):
+            tolerances.extend([23/16, 23/16-2**-52])
+        if name in ("quadratic", "negative", "strip", "activation1", "activation2"):
+            tolerances.extend([1.75, 1.75-2**-52])
+        if name == "third":
+            tolerances.extend([14/3, 14/3+2**-50])
+        if name == "veto":
+            tolerances.extend([17/3, 17/3+2**-50])
         for tol in map(word, tolerances):
             for cap in range(5):
                 key = name, tol, cap
@@ -207,6 +285,8 @@ def check(exe, guided):
                     lines.append(" ".join(map(str, words)))
                     requests.append((key, mode))
     arg, label = ("--box-guided", "GUIDED_BOX") if guided else ("--box", "BOX")
+    if interior:
+        arg, label = "--box-interior", "INTERIOR_BOX"
     result = subprocess.run([exe, arg], input="\n".join(lines)+"\n",
                             text=True, capture_output=True, check=True, timeout=120)
     successes = complete = 0
@@ -246,6 +326,20 @@ def check(exe, guided):
             assert expected[name, 0, cap][-1][1] == guided
     assert (expected["cancel", 0, 1] is not None) == guided
     assert all(ok for _, ok in expected["strip", word(0.25), 3]) == guided
+    for name, tol in [("quadratic", 1.75), ("negative", 1.75),
+                      ("edge", 23/16), ("maximum", 23/16)]:
+        assert expected[name, word(tol), 0][0][1] == interior, name
+        assert not expected[name, word(tol)-1, 0][0][1], name
+    assert expected["activation1", word(1.75), 0][2][1] == interior
+    assert expected["activation2", word(1.75), 0][4][1] == interior
+    assert not expected["activation2", word(1.75), 0][2][1]
+    assert truth["third"][0][0] == Q(-16, 3)
+    assert expected["third", word(14/3), 0][0][1] == interior
+    # The exact vertex at 5/3 would meet the gap threshold. Its nearest
+    # word, evaluated with directed operations, needs one more tolerance ulp.
+    assert truth["veto"][0][0] == Q(-25, 3)
+    assert not expected["veto", word(17/3), 0][0][1]
+    assert expected["veto", word(17/3)+1, 0][0][1] == interior
     assert costs["square", word(32), 4] < costs["square", 0, 4]
     print(f"PASS {label} refinement: {len(lines)} requests across four modes, {successes} enclosures, "
           f"{complete} fully certified, {len(lines)-successes} unknowns")
@@ -263,10 +357,17 @@ def check(exe, guided):
         rows = [row for key in keys for row in expected[key]]
         print(f"{label} dense cap 4, tolerance {tol}: {sum(ok for _, ok in rows)}/{len(rows)} "
               f"certified, {sum(costs[k] for k in keys)} interval ops")
+    for name, tol in [("edge", 23/16), ("quadratic", 1.75), ("strip", 1.75),
+                      ("third", 14/3), ("veto", 17/3), ("veto", 17/3+2**-50)]:
+        rows = expected[name, word(tol), 0]
+        print(f"{label} {name}, tolerance {tol}: {sum(ok for _, ok in rows)}/{len(rows)} "
+              f"certified at root, {costs[name, word(tol), 4]} interval ops at cap 4")
     return costs
 
 
 if __name__ == "__main__":
     baseline = check(sys.argv[1], False)
     guided = check(sys.argv[1], True)
+    interior = check(sys.argv[1], True, True)
+    assert interior["quadratic", word(1.75), 4] < guided["quadratic", word(1.75), 4]
     assert guided["strip", word(0.25), 4] < baseline["strip", word(0.25), 4]
