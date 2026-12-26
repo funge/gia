@@ -34,6 +34,7 @@ def scale (v : F) (A : Form F n) : m (Option (Form F n)) := do
   let some c ← e.mul (point v) A.offset | return none
   return some ⟨a,c⟩
 
+@[nospecialize]
 def range (X : Box F n) (A : Form F n) : m (Option (Bounds F)) :=
   DirectedReluProgram.affine e.add e.mul e.zero A.coeff X A.offset
 
@@ -112,9 +113,8 @@ def entries (W : Fin h → Fin n → F) (b : Fin h → F) (U : Fin k → Fin h �
     | .bias => (E,none)
 
 @[nospecialize]
-def improve (X : Box F n) (P : Coord n h k → Bounds F) (G : Coord n h k → Entry F n) :
+def mapEntries (P : Coord n h k → Bounds F) (step : Coord n h k → m (Option (Bounds F))) :
     m (Coord n h k → Bounds F) := do
-  let step := fun q => tighten e X (P q) (G q)
   let some W ← collect (fun j => collect (fun i => step (.weight₁ j i))) | return P
   let some b ← collect (fun j => step (.bias₁ j)) | return P
   let some U ← collect (fun l => collect (fun j => step (.weight₂ l j))) | return P
@@ -129,15 +129,27 @@ def improve (X : Box F n) (P : Coord n h k → Bounds F) (G : Coord n h k → En
     | .output l => v l
     | .bias => c
 
+def improve (X : Box F n) (P : Coord n h k → Bounds F) (G : Coord n h k → Entry F n) :
+    m (Coord n h k → Bounds F) :=
+  mapEntries P (fun q => tighten e X (P q) (G q))
+
 /-- Singleton samples need no additional dependence analysis. -/
 @[nospecialize]
-def evaluate (pick : Box F n → Option (Fin n))
+def evaluateWith
+    (post : Box F n → (Coord n h k → Bounds F) → (Coord n h k → Entry F n) →
+      m (Coord n h k → Bounds F))
+    (pick : Box F n → Option (Fin n))
     (W : Fin h → Fin n → F) (b : Fin h → F) (U : Fin k → Fin h → F)
     (d v : Fin k → F) (c T : F) (X : Box F n) :
     m (Option (Coord n h k → Bounds F)) := do
   let some P ← GradientAffine.evaluate e pick W b U d v c T X | return none
   unless (List.finRange n).any (fun i => e.lt (X i).lo (X i).hi) do return some P
   let some G ← entries e W b U d v c T X | return some P
-  return some (← improve e X P G)
+  return some (← post X (← improve e X P G) G)
+
+abbrev evaluate (pick : Box F n → Option (Fin n))
+    (W : Fin h → Fin n → F) (b : Fin h → F) (U : Fin k → Fin h → F)
+    (d v : Fin k → F) (c T : F) :=
+  evaluateWith e (fun _ P _ => pure P) pick W b U d v c T
 
 end GeneralizedIntervalArithmetic.GradientJoint

@@ -1,3 +1,4 @@
+import GradientQuadratic
 import GradientJoint
 import GradientAffine
 import GradientInterior
@@ -2295,6 +2296,12 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.CertifiedGradient.enclose_sound
 #audit_axioms GeneralizedIntervalArithmetic.CertifiedGradient.remaining
 #audit_axioms GeneralizedIntervalArithmetic.CertifiedGradient.nested
+#audit_axioms GeneralizedIntervalArithmetic.GradientQuadratic.chord_vertex
+#audit_axioms GeneralizedIntervalArithmetic.GradientQuadratic.parabola_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientQuadratic.difference
+#audit_axioms GeneralizedIntervalArithmetic.GradientQuadratic.enclose_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientQuadratic.improves
+#audit_axioms GeneralizedIntervalArithmetic.GradientQuadratic.evaluate_sound
 #audit_axioms GeneralizedIntervalArithmetic.GradientJoint.polar_sound
 #audit_axioms GeneralizedIntervalArithmetic.GradientJoint.entries_sound
 #audit_axioms GeneralizedIntervalArithmetic.GradientJoint.improves

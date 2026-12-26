@@ -6,6 +6,7 @@ import random
 import subprocess
 import sys
 
+import check_quadratic
 from check_adaptive import decoded
 from check_dot import add, rounded_pair
 from check_refinement import Unknown, chord, decode, factors, hull, midpoint, mul, point, require, select, sub, word
@@ -176,7 +177,7 @@ def affine_bounds(data, hint, base):
     return out
 
 
-def joint_bounds(data, base):
+def joint_bounds(data, base, quadratic=False):
     """Replay coefficient arithmetic. The baseline has certified fixed masks,
     so recover them independently at the exact lower corner."""
     x, w, b, u, d, v, c, t = data
@@ -261,10 +262,15 @@ def joint_bounds(data, base):
     entries.append((error, None))
     result = [tighten(p, f, g) for p, (f, g) in zip(base, entries, strict=True)]
     assert all(inside(decoded(q), decoded(p)) for p, q in zip(base, result, strict=True))
+    if quadratic:
+        joint = result
+        result = [check_quadratic.tighten(x, p, f, g)
+                  for p, (f, g) in zip(joint, entries, strict=True)]
+        assert all(inside(decoded(q), decoded(p)) for p, q in zip(joint, result, strict=True))
     return result
 
 
-def reference(data, guided, interior=False, affine=False, joint=False):
+def reference(data, guided, interior=False, affine=False, joint=False, quadratic=False):
     hint = guidance(data) if guided else None
     x, *params = data
 
@@ -274,7 +280,7 @@ def reference(data, guided, interior=False, affine=False, joint=False):
         base = oracle(node)
         if affine and base:
             base = affine_bounds(node, hint, base)
-        return joint_bounds(node, base) if joint and base else base
+        return joint_bounds(node, base, quadratic) if joint and base else base
 
     @lru_cache(None)
     def assess(box):
@@ -341,6 +347,10 @@ def reference(data, guided, interior=False, affine=False, joint=False):
 
 def fixtures():
     square = [(1, 2)]*2
+    yield 'pinned', net(square, [(3, -1)], [0], [(1,)], [0], [1], 0, 7)
+    yield 'concave', net([(1, 2)], [(-3,)], [8], [(1,)], [0], [1], 0, 0)
+    # The vertex bound divides by the least subnormal and overflows.
+    yield 'vertex_overflow', net([(-1, 1)]*2, [(2**-1074, 1)], [3], [(1,)], [0], [1], 0, 3)
     yield 'joint_sum', net(square, [(1, 1)], [0], [(1,)], [0], [1], 0, 6)
     # A joint coefficient U*W overflows, even though U*(W*x) stays small.
     yield 'coeff_overflow', net([(2**-1023, 2**-1022)], [(2**1023,)], [0],
@@ -391,10 +401,10 @@ def fixtures():
         yield name, data
 
 
-def check(exe, guided, interior=False, affine=False, joint=False):
+def check(exe, guided, interior=False, affine=False, joint=False, quadratic=False):
     lines, requests, expected, truth = [], [], {}, {}
     for name, data in fixtures():
-        ref = reference(data, guided, interior, affine, joint)
+        ref = reference(data, guided, interior, affine, joint, quadratic)
         x, w, b, u, d, v, c, t = data
         tolerances = [0, 0.25, 32] if len(x) >= 2 else [0]
         if name == 'square':
@@ -426,6 +436,8 @@ def check(exe, guided, interior=False, affine=False, joint=False):
         arg, label = "--box-affine", "AFFINE_BOX"
     if joint:
         arg, label = "--box-joint", "JOINT_BOX"
+    if quadratic:
+        arg, label = "--box-quadratic", "QUADRATIC_BOX"
     result = subprocess.run([exe, arg], input="\n".join(lines)+"\n",
                             text=True, capture_output=True, check=True, timeout=120)
     successes = complete = 0
@@ -454,6 +466,18 @@ def check(exe, guided, interior=False, affine=False, joint=False):
 
     assert truth["square"][-1] == (-1, 1) and expected["square", 0, 0][-1][1]
     assert truth["square"][0] == (-1, 2) and truth["edge"][0] == (Q(-25, 16), 1)
+    if quadratic:
+        for name in ("third", "veto", "concave", "pinned"):
+            lo, hi = truth[name][0]
+            assert expected[name, 0, 0][0][0] == (rounded_pair(lo)[0], rounded_pair(hi)[1])
+        assert not expected["third", 0, 0][0][1]
+        assert truth["pinned"][0] == (Q(-27, 4), -4)
+        assert all(ok for _, ok in expected["pinned", 0, 0])
+        assert all(ok for i in range(8)
+                   for _, ok in expected[f"seed{i}", word(0.25), 0])
+        assert truth["concave"][0] == (4, Q(16, 3))
+        assert expected["vertex_overflow", 0, 0][0] == reference(
+            dict(fixtures())["vertex_overflow"], True, True, True, True)(0, 0)[0]
     if affine:
         if joint:
             assert all(ok for _, ok in expected["square", 0, 0])
@@ -468,7 +492,7 @@ def check(exe, guided, interior=False, affine=False, joint=False):
         assert all(ok for _, ok in expected["quadratic", 0, 0])
         assert decoded(expected["quadratic", 0, 0][0][0]) == (Q(-9, 4), -2)
         overflow = expected["curvature_overflow", 0, 0]
-        assert decoded(overflow[0][0]) == (-3*2**1022, 3*2**1022)
+        assert decoded(overflow[0][0]) == (-(1 if quadratic else 3)*2**1022, 3*2**1022)
         assert decoded(overflow[2][0]) == (-1, Q(-3, 4))
     else:
         assert decoded(expected["square", 0, 0][0][0]) == (-2, 2)
@@ -555,5 +579,9 @@ if __name__ == "__main__":
     assert guided["strip", word(0.25), 4] < baseline["strip", word(0.25), 4]
     joint, joint_excess = check(sys.argv[1], True, True, True, True)
     assert joint["edge", 0, 4] < affine["edge", 0, 4]
+    quadratic, quad_excess = check(sys.argv[1], True, True, True, True, True)
+    assert quadratic["third", 0, 4] < joint["third", 0, 4]
+    assert quadratic["pinned", 0, 4] < joint["pinned", 0, 4]
     compare("affine vs interior", old, new)
     compare("joint vs affine", new, joint_excess)
+    compare("quadratic vs joint", joint_excess, quad_excess)
