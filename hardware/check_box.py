@@ -7,8 +7,8 @@ import subprocess
 import sys
 
 from check_adaptive import decoded
-from check_dot import rounded_pair
-from check_refinement import Unknown, chord, decode, factors, hull, midpoint, point, select, sub, word
+from check_dot import add, rounded_pair
+from check_refinement import Unknown, chord, decode, factors, hull, midpoint, mul, point, require, select, sub, word
 from check_two_hidden import cases, exact, net, oracle
 from gradient_width import extrema, inside, width
 
@@ -176,7 +176,95 @@ def affine_bounds(data, hint, base):
     return out
 
 
-def reference(data, guided, interior=False, affine=False):
+def joint_bounds(data, base):
+    """Replay coefficient arithmetic. The baseline has certified fixed masks,
+    so recover them independently at the exact lower corner."""
+    x, w, b, u, d, v, c, t = data
+    if all(decode(a) == decode(b) for a, b in x):
+        return base
+    n = len(x)
+    zero = [point(0)]*(n+1)
+
+    def plus(a, b):
+        return require(add(a, b))
+
+    def dot(row, values):
+        acc = point(0)
+        for p, q in zip(row, values, strict=True):
+            acc = plus(acc, mul(p, q))
+        return acc
+
+    def linear(row, offset, forms):
+        out = [dot(map(point, row), (f[i] for f in forms)) for i in range(n+1)]
+        out[-1] = plus(out[-1], point(offset))
+        return out
+
+    def at_corner(rows, biases, vals):
+        return [decode(bias)+sum(decode(p)*q for p, q in zip(row, vals, strict=True))
+                for row, bias in zip(rows, biases, strict=True)]
+
+    def bound(f):
+        return plus(dot(f[:-1], x), f[-1])
+
+    def square(f):
+        h = mul(point(word(0.5)), bound(f))
+        lo, hi = mul(h, h)
+        return select(0, lo, False), hi
+
+    def meet(p, q):
+        return select(p[0], q[0], False), select(p[1], q[1], True)
+
+    def tighten(p, f, g):
+        try:
+            a = bound(f)
+            if g is None:
+                return meet(p, a)
+            if decoded(a) == (0, 0):
+                return meet(p, point(0))
+            b = bound(g)
+            if decoded(b) == (0, 0):
+                return meet(p, point(0))
+        except Unknown:
+            return p
+        try:
+            p = meet(p, mul(a, b))
+        except Unknown:
+            pass
+        try:
+            pos, neg = (square([op(i, j) for i, j in zip(f, g, strict=True)])
+                        for op in (plus, sub))
+            return meet(p, sub(pos, neg))
+        except Unknown:
+            return p
+
+    z = at_corner(w, b, [decode(a) for a, _ in x])
+    r = at_corner(u, d, [max(0, val) for val in z])
+    assert all(z) and all(r)
+    first = [list(map(point, [*row, bias])) if val > 0 else zero
+             for row, bias, val in zip(w, b, z, strict=True)]
+    try:
+        second = [linear(row, bias, first) if val > 0 else zero
+                  for row, bias, val in zip(u, d, r, strict=True)]
+        error = linear(v, c, second)
+        error[-1] = sub(error[-1], point(t))
+        delta = [[mul(point(p), q) for q in error] if val > 0 else zero
+                 for p, val in zip(v, r, strict=True)]
+        back = [linear([row[j] for row in u], 0, delta) if val > 0 else zero
+                for j, val in enumerate(z)]
+    except Unknown:
+        return base
+    inputs = [[point(word(int(i == j))) for j in range(n)]+[point(0)] for i in range(n)]
+    entries = [(db, g) for db in back for g in inputs+[None]]
+    for db, act in zip(delta, second, strict=True):
+        entries.extend((db, g) for g in first+[None])
+        entries.append((error, act))
+    entries.append((error, None))
+    result = [tighten(p, f, g) for p, (f, g) in zip(base, entries, strict=True)]
+    assert all(inside(decoded(q), decoded(p)) for p, q in zip(base, result, strict=True))
+    return result
+
+
+def reference(data, guided, interior=False, affine=False, joint=False):
     hint = guidance(data) if guided else None
     x, *params = data
 
@@ -184,7 +272,9 @@ def reference(data, guided, interior=False, affine=False):
     def run(box):
         node = (list(box), *params)
         base = oracle(node)
-        return affine_bounds(node, hint, base) if affine and base else base
+        if affine and base:
+            base = affine_bounds(node, hint, base)
+        return joint_bounds(node, base) if joint and base else base
 
     @lru_cache(None)
     def assess(box):
@@ -251,6 +341,10 @@ def reference(data, guided, interior=False, affine=False):
 
 def fixtures():
     square = [(1, 2)]*2
+    yield 'joint_sum', net(square, [(1, 1)], [0], [(1,)], [0], [1], 0, 6)
+    # A joint coefficient U*W overflows, even though U*(W*x) stays small.
+    yield 'coeff_overflow', net([(2**-1023, 2**-1022)], [(2**1023,)], [0],
+                                [(4,)], [0], [1], 0, 0)
     for name, bias, target in [('square', 2, 2), ('edge', 2, 2.5), ('kink', 0.5, 2)]:
         yield name, net(square, [(1, -1)], [bias], [(1,)], [0], [1], 0, target)
     yield 'maximum', net(square, [(-1, 1)], [3], [(1,)], [0], [1], 0, 2.5)
@@ -297,10 +391,10 @@ def fixtures():
         yield name, data
 
 
-def check(exe, guided, interior=False, affine=False):
+def check(exe, guided, interior=False, affine=False, joint=False):
     lines, requests, expected, truth = [], [], {}, {}
     for name, data in fixtures():
-        ref = reference(data, guided, interior, affine)
+        ref = reference(data, guided, interior, affine, joint)
         x, w, b, u, d, v, c, t = data
         tolerances = [0, 0.25, 32] if len(x) >= 2 else [0]
         if name == 'square':
@@ -330,6 +424,8 @@ def check(exe, guided, interior=False, affine=False):
         arg, label = "--box-interior", "INTERIOR_BOX"
     if affine:
         arg, label = "--box-affine", "AFFINE_BOX"
+    if joint:
+        arg, label = "--box-joint", "JOINT_BOX"
     result = subprocess.run([exe, arg], input="\n".join(lines)+"\n",
                             text=True, capture_output=True, check=True, timeout=120)
     successes = complete = 0
@@ -359,8 +455,16 @@ def check(exe, guided, interior=False, affine=False):
     assert truth["square"][-1] == (-1, 1) and expected["square", 0, 0][-1][1]
     assert truth["square"][0] == (-1, 2) and truth["edge"][0] == (Q(-25, 16), 1)
     if affine:
-        assert decoded(expected["square", 0, 0][0][0]) == (Q(-3, 2), 2)
-        assert decoded(expected["edge", 0, 0][0][0]) == (-2, 1)
+        if joint:
+            assert all(ok for _, ok in expected["square", 0, 0])
+            assert all(ok for _, ok in expected["edge", 0, 0])
+            assert decoded(expected["joint_sum", 0, 0][-2][0]) == (-9, -8)
+            assert decoded(expected["joint_sum", 0, 0][3][0]) == (-9, -8)
+            assert expected["coeff_overflow", 0, 0] == reference(
+                dict(fixtures())["coeff_overflow"], True, True, True)(0, 0)
+        else:
+            assert decoded(expected["square", 0, 0][0][0]) == (Q(-3, 2), 2)
+            assert decoded(expected["edge", 0, 0][0][0]) == (-2, 1)
         assert all(ok for _, ok in expected["quadratic", 0, 0])
         assert decoded(expected["quadratic", 0, 0][0][0]) == (Q(-9, 4), -2)
         overflow = expected["curvature_overflow", 0, 0]
@@ -393,7 +497,9 @@ def check(exe, guided, interior=False, affine=False):
         assert truth["veto"][0][0] == Q(-25, 3)
         assert not expected["veto", word(17/3), 0][0][1]
         assert expected["veto", word(17/3)+1, 0][0][1] == interior
-    assert costs["square", word(32), 4] < costs["square", 0, 4]
+    if not joint:
+        assert costs["square", word(32), 4] < costs["square", 0, 4]
+    assert costs["seed0", word(32), 4] < costs["seed0", 0, 4]
     print(f"PASS {label} refinement: {len(lines)} requests across four modes, {successes} enclosures, "
           f"{complete} fully certified, {len(lines)-successes} unknowns")
     for name in ["strip", "four", "cube"]:
@@ -418,13 +524,25 @@ def check(exe, guided, interior=False, affine=False):
     # Compare with the exact continuous range. Every raw endpoint above
     # has already been matched to the compiled output in every mode.
     excess = {}
-    for cap in (0, 4):
-        excess[cap] = [
+    for cap, tol in ((0, 0.25), (4, 0.25), (4, 0)):
+        excess[cap, tol] = [
             width(decoded(pair))-width(true)
             for name in (f"seed{i}" for i in range(8))
-            for (pair, _), true in zip(expected[name, word(0.25), cap], truth[name], strict=True)
+            for (pair, _), true in zip(expected[name, word(tol), cap], truth[name], strict=True)
         ]
     return costs, excess
+
+
+def compare(label, old, new):
+    for key, before in old.items():
+        cap, tol = key
+        pairs = list(zip(before, new[key], strict=True))
+        narrower = sum(a > b for a, b in pairs)
+        wider = sum(a < b for a, b in pairs)
+        reduction = 1-sum(new[key])/sum(before)
+        assert narrower > 0 and (cap != 0 or wider == 0)
+        print(f"Dense {label}, cap {cap}, tolerance {tol}: {narrower}/{len(pairs)} "
+              f"narrower, {wider} wider, total excess width down {float(reduction):.2%}")
 
 
 if __name__ == "__main__":
@@ -435,11 +553,7 @@ if __name__ == "__main__":
     assert affine["quadratic", 0, 4] < interior["quadratic", 0, 4]
     assert interior["quadratic", word(1.75), 4] < guided["quadratic", word(1.75), 4]
     assert guided["strip", word(0.25), 4] < baseline["strip", word(0.25), 4]
-    for cap in (0, 4):
-        pairs = list(zip(old[cap], new[cap], strict=True))
-        narrower = sum(a > b for a, b in pairs)
-        wider = sum(a < b for a, b in pairs)
-        reduction = 1-sum(new[cap])/sum(old[cap])
-        assert narrower > 0 and (cap != 0 or wider == 0)
-        print(f"Dense affine vs interior, cap {cap}, tolerance 1/4: {narrower}/{len(pairs)} "
-              f"narrower, {wider} wider, total excess width down {float(reduction):.2%}")
+    joint, joint_excess = check(sys.argv[1], True, True, True, True)
+    assert joint["edge", 0, 4] < affine["edge", 0, 4]
+    compare("affine vs interior", old, new)
+    compare("joint vs affine", new, joint_excess)

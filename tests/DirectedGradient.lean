@@ -1,3 +1,4 @@
+import GradientJoint
 import GradientAffine
 import GradientInterior
 import GradientBox
@@ -259,6 +260,23 @@ theorem opposite_faces :
     shared 0 5 none = some (-4,-1) ∧ shared 0 5 (some 0) = some (-9/4,-2) ∧
     shared (-1) (5/2) none = some (-3,1) ∧ shared (-1) (5/2) (some 0) = some (-2,1) ∧
     shared (-1) (5/2) (some 1) = some (-3,1) ∧ shared (-2) 0 (some 0) = none := by
+  decide +kernel
+
+noncomputable def joint (y bias target : ℚ) (q : GradientLine.Coord 2 1 1) :
+    Option (ℚ × ℚ) := Id.run do
+  let some g := GradientJoint.evaluate engine (fun _ => some 0)
+    (fun _ i => if i = 0 then 1 else y) (fun _ => bias) (fun _ _ => 1) (fun _ => 0)
+    (fun _ => 1) 0 target (fun _ => ⟨1,2⟩) | return none
+  return some ((g q).lo,(g q).hi)
+
+-- In (x+y)(x+y-6) both input coefficients cancel in the difference.
+-- In x(x-y-1/2) the minimizing input is (5/4,2), away from a corner.
+set_option maxHeartbeats 3000000 in
+theorem joint_products :
+    joint 1 0 6 (.output 0) = some (-9,-8) ∧
+    joint 1 0 6 (.weight₂ 0 0) = some (-9,-8) ∧
+    joint (-1) 2 (5/2) (.weight₁ 0 0) = some (-25/16,1) ∧
+    joint (-1) 1 0 .bias = none := by
   decide +kernel
 
 end GeneralizedIntervalArithmetic.DirectedGradientChecks

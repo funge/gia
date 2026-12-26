@@ -189,21 +189,22 @@ theorem factors_sound (s : Valid decode e) (m : Represents decode L W b U d v c 
   · exact ⟨err, out l⟩
   · exact ⟨err, one⟩
 
+theorem zeroBound_sound (s : Valid decode e) {B : Bounds F} {x : ℝ} (h : Contains decode B x) (z : zeroBound e B = true) :
+    x = 0 := by
+  obtain ⟨l,u,hl,hu,hx⟩ := h
+  simp only [zeroBound, Bool.and_eq_true] at z
+  have lo : ¬l < 0 := by
+    intro h
+    simp [(s.lt _ _ _ _ hl s.zero).mpr h] at z
+  have hi : ¬0 < u := by
+    intro h
+    simp [(s.lt _ _ _ _ s.zero hu).mpr h] at z
+  exact le_antisymm (hx.2.trans (le_of_not_gt hi)) ((le_of_not_gt lo).trans hx.1)
+
 private theorem zero_value (s : Valid decode e) {I : Form F} {a : QAffine}
     (ha : Covers decode I a) (hz : zeroForm e I = true) (t : ℝ) : a.value t = 0 := by
-  have aux {B : Bounds F} {x : ℝ} (h : Contains decode B x) (z : zeroBound e B = true) :
-      x = 0 := by
-    obtain ⟨l,u,hl,hu,hx⟩ := h
-    simp only [zeroBound, Bool.and_eq_true] at z
-    have lo : ¬l < 0 := by
-      intro h
-      simp [(s.lt _ _ _ _ hl s.zero).mpr h] at z
-    have hi : ¬0 < u := by
-      intro h
-      simp [(s.lt _ _ _ _ s.zero hu).mpr h] at z
-    exact le_antisymm (hx.2.trans (le_of_not_gt hi)) ((le_of_not_gt lo).trans hx.1)
   obtain ⟨h0,h1⟩ := Bool.and_eq_true _ _ |>.mp hz
-  simp [QAffine.value, aux ha.1 h0, aux ha.2 h1]
+  simp [QAffine.value, zeroBound_sound s ha.1 h0, zeroBound_sound s ha.2 h1]
 
 theorem nested (s : Valid decode e) {I J : Form F} {a b : QAffine} {depth : ℕ} {P : Bounds F}
     (ha : Covers decode I a) (hb : Covers decode J b) (hp : enclose e I J depth = some P) :

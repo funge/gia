@@ -841,3 +841,114 @@ across four caller rounding modes on arm64. Both interior and affine
 returned 1,916 enclosures and 324 expected unknowns. Fully certified
 requests rose from 840 to 1,036. This suite includes repeated caps
 and boundary tolerances selected to exercise the stopping rule.
+
+## Joint affine bounds in all input coordinates
+
+The opt-in `--box-joint` client accepts the `--box-affine` request
+format and returns the tag `JOINT_BOX`. It starts with the single-axis
+result and intersects it with additional bounds at each successful
+node. All point samples still use the original point evaluation.
+
+### How the coordinates stay coupled
+
+[GradientJointProgram](GradientJointProgram.lean) represents a factor
+by an interval intercept and a vector of interval coefficients in the
+original input coordinates. For every admitted real input x there are
+coefficients in those intervals such that
+
+    A(x) = a₀ + ∑ᵢ aᵢ xᵢ.
+
+The first layer supplies its weights and biases directly. Once the
+usual box checks certify activation signs, each later linear operation
+acts on every coefficient column and separately on the intercept.
+An inactive row contributes a zero form. The representation works for
+arbitrary finite dimension, including collapsed input axes. It needs
+no division by a box width and no enumeration of vertices.
+
+For each weight gradient with factors A and B, evaluate both their
+individual ranges and the following difference of squares.
+
+    A(x) B(x) = ((A(x) + B(x))/2)² − ((A(x) − B(x))/2)²
+
+Add and subtract coefficients **before** evaluating the two ranges.
+The same xᵢ therefore contributes once to each sum or difference.
+For a square, multiply the halved range by itself and clamp the lower
+bound to at least zero. Bias gradients need only one affine range.
+All products and sums use the existing directed interval operations.
+
+For example, take A = x + y − 6 and B = x + y on [1, 2]².
+The two coefficients of A − B both cancel. The halved difference is
+exactly −3, and the halved sum ranges over [−1, 1]. Subtracting 9
+from [0, 1] gives the exact range [−9, −8]. A single-axis sweep
+leaves the other coordinate uncertain and gives [−13, −6].
+
+### Proof and fallback
+
+[GradientJoint.entries_sound](GradientJoint.lean) represents all six
+gradient blocks at the same real input. `polar_sound` proves the
+difference-of-squares enclosure, and `improves` proves preservation
+of success and inclusion in the single-axis enclosure at every
+nonempty node. `evaluate_sound` supplies the derivative and containment
+premises for the existing sampling, accuracy and nesting theorems.
+Each result assumes the existing decoding and arithmetic contracts.
+The compiled adapter and caller environment have separate tests.
+
+A failed coefficient pass retains the single-axis result. For example,
+a first weight of 2¹⁰²³ followed by a weight of 4 overflows when
+composing coefficients, although the network stays finite on
+[2⁻¹⁰²³, 2⁻¹⁰²²]. If an individual factor range fails, its entry
+keeps the previous bound. Given both ranges, the independent product
+and difference of squares can each succeed even if the other fails.
+An exact zero factor bypasses both products. Zero-inclusive activation
+bounds still require a separate strict sign proof.
+
+### Measurements against the single-axis client
+
+These are outer bounds at the root for independent x and y in [1, 2].
+The exact ranges come from the rational edge calculation.
+
+| Coefficient | One axis | Joint | Exact |
+| --- | --- | --- | --- |
+| (x + y − 6)(x + y) | [−13, −6] | [−9, −8] | [−9, −8] |
+| x(x − y) | [−3/2, 2] | [−1, 2] | [−1, 2] |
+| x(x − y − 1/2) | [−2, 1] | [−25/16, 1] | [−25/16, 1] |
+| x(3x − 8) | [−23/4, −4] | [−23/4, −4] | [−16/3, −4] |
+
+The last example illustrates a remaining source of excess width.
+The two squares can reach extrema at different inputs, and subtracting
+their interval ranges loses that dependence. Subdivision still helps.
+
+For the eight seeded dense networks, the [native comparison](hardware/check_box.py)
+sums each coefficient's excess width over its exact continuous range.
+Each row compares the same 184 coefficients.
+
+| Depth cap | Tolerance | Narrower | Wider | Reduction in summed excess width |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 1/4 | 177 | 0 | 77.21% |
+| 4 | 0 | 180 | 0 | 83.09% |
+| 4 | 1/4 | 178 | 2 | 81.51% |
+
+At cap four and tolerance 1/4 the joint client certifies 177/184
+coefficients, up from 161/184. Two intervals end up wider because
+the policies can stop on different boxes. Both are first-layer weights
+in seed3. Their largest joint endpoint gaps are approximately 0.01315
+and 0.11788, within the requested 1/4. The zero-tolerance run removes
+that early stopping effect on these dense fixtures.
+
+The cost depends on how much subdivision the joint pass saves.
+These counts include all directed interval operations at cap four.
+
+| Network or set | Tolerance | One axis | Joint |
+| --- | ---: | ---: | ---: |
+| x(x − y − 1/2) | 0 | 4,835 | 346 |
+| x(x − 3) | 0 | 116 | 215 |
+| Eight dense networks | 1/4 | 153,397 | 297,845 |
+
+For x(x − y − 1/2), all seven coefficients certify at zero tolerance
+at the root. For x(x − 3), the single-axis result is already exact.
+
+Across four caller modes on arm64, the expanded suite ran 2,320
+requests per strategy. The one-axis and joint clients each returned
+1,996 enclosures and 324 expected unknowns. Fully certified requests
+rose from 1,076 to 1,392. These are regression counts across repeated
+caps and tolerances.
