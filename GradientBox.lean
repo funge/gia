@@ -326,9 +326,9 @@ theorem visit_sound (s : Valid decode e) (sf : FiniteSound decode finite)
   cases Option.some.inj hr
   exact probe_sound s sf se hx _ (assess_sound s se hx hg)
 
-private theorem meet_region (s : Valid decode e) {p r : Cell F} {x : ℝ}
-    (hp : Contains decode p.box x) (hr : Contains decode r.box x) :
-    region decode (meet e p r).box = region decode p.box ∩ region decode r.box := by
+theorem intersect_region (s : Valid decode e) {p r : Bounds F} {x : ℝ}
+    (hp : Contains decode p x) (hr : Contains decode r x) :
+    region decode (intersect e p r) = region decode p ∩ region decode r := by
   obtain ⟨a,b,ha,hb,_⟩ := hp
   obtain ⟨c,d,hc,hd,_⟩ := hr
   ext z
@@ -340,6 +340,11 @@ private theorem meet_region (s : Valid decode e) {p r : Cell F} {x : ℝ}
       ⟨_,_,hc,hd,(le_max_right _ _).trans lo,hi.trans (min_le_right _ _)⟩⟩
   · rintro ⟨⟨l,u,hl,hu,lo,hi⟩,⟨r,t,hr,ht,lr,tu⟩⟩
     exact ⟨_,_,s.ops.mx _ _ _ _ hl hr,s.ops.mn _ _ _ _ hu ht,max_le lo lr,le_min hi tu⟩
+
+private theorem meet_region (s : Valid decode e) {p r : Cell F} {x : ℝ}
+    (hp : Contains decode p.box x) (hr : Contains decode r.box x) :
+    region decode (meet e p r).box = region decode p.box ∩ region decode r.box := by
+  exact intersect_region s hp hr
 
 private theorem join_sound (s : Valid decode e) (hy : (domain decode Y).Nonempty)
     (hz : (domain decode Z).Nonempty) (eq : domain decode X = domain decode Y ∪ domain decode Z)

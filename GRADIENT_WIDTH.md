@@ -737,3 +737,107 @@ Both guided policies returned 1,896 enclosures and 324 expected unknowns.
 Interior witnesses increased the number of fully certified requests
 from 816 to 840. These counts include regressions chosen around stopping
 thresholds and repeated caps, so they do not estimate a general success rate.
+
+## Shared affine bounds across opposite faces
+
+The opt-in `--box-affine` client accepts the same requests as
+`--box-interior` and returns the tag `AFFINE_BOX`. It tightens the outer
+interval before collecting evidence or deciding whether to split.
+The same interior witness policy can then certify the new endpoints.
+
+### One shared coordinate per node
+
+The [program](GradientAffineProgram.lean) starts with the ordinary
+box pass, including its strict sign checks. After success it selects
+the axis with largest predicted residual variation, as in the interior
+witness search. If all scores vanish, it keeps the original answer.
+This also skips the extra work on point samples.
+
+Fix that coordinate first at its low endpoint and then at its high
+endpoint. Keep every other coordinate as a full interval on both faces.
+For any particular real input, the selected coordinate has the form
+(1 − u) lo + u hi with 0 ≤ u ≤ 1. Its other coordinates can take their
+actual values on both faces. Thus one parameter u suffices for both
+factors of every gradient product, even for inputs away from all edges.
+
+The [directed factor pass](DirectedGradientProgram.lean) checks that
+each row has the same strict sign on the two faces. This lets the
+program propagate interval endpoints through the two activation layers
+and the backward sums. For factors with endpoint values a, b and c, d,
+the [affine product](HardwareAffineProduct.lean) uses the identity
+
+    ((1 − u)a + ub)((1 − u)c + ud)
+      = (1 − u)ac + ubd − (b − a)(d − c)u(1 − u).
+
+The correction uses u(1 − u) ∈ [0, 1/4]. Taking the hull of the
+corrected endpoints gives an outer bound for the whole box.
+Intersect it with the ordinary bound for first-layer weights on the
+selected axis, second-layer weights and output weights. The remaining
+coefficients are affine along this axis and keep their ordinary bounds.
+The two face evaluations are shared across all products.
+
+A failed face pass leaves the node unchanged. An unavailable product
+only loses the improvement for that coefficient. For example, on
+[−2¹⁰²³, 2¹⁰²³] with first weight 2⁻¹⁰²⁴, first bias 1, identity
+subsequent layers and target 2, the input width overflows binary64.
+The first weight keeps its finite ordinary bound while the second
+weight still tightens to [−1, −3/4]. Zero factors bypass curvature work.
+
+### Guarantees and limitations
+
+[GradientAffine.faces_cover and factors_sound](GradientAffine.lean)
+prove the shared-parameter representation for arbitrary real inputs.
+`improves` proves that every successful nonempty node remains successful
+and every new coefficient interval is contained in the original one.
+This holds for any axis selector. `evaluate_sound` supplies the total
+derivative and enclosure contract for [the box traversal](GradientBox.lean),
+including its nesting and endpoint accuracy theorems. These guarantees
+assume valid decoding, directed operations and sign certificates.
+The native implementation is tested separately.
+
+The comparison is per node. A tighter result can stop a traversal
+earlier, so two policies with the same cap can return different trees.
+Other axes still contribute interval uncertainty on both faces.
+The chord correction can also overestimate curvature when extrema
+are off center. Further subdivision remains useful.
+
+### Comparison with exact extrema
+
+These first-weight intervals use binary64 endpoints before subdivision.
+The inputs vary independently over [1, 2]. The last column uses the
+exact rational edge calculation.
+
+| Gradient | Interior | Affine | Exact |
+| --- | --- | --- | --- |
+| x(x − 3) | [−4, −1] | [−9/4, −2] | [−9/4, −2] |
+| x(3x − 8) | [−10, −2] | [−23/4, −4] | [−16/3, −4] |
+| x(x − y) | [−2, 2] | [−3/2, 2] | [−1, 2] |
+| x(x − y − 1/2) | [−3, 1] | [−2, 1] | [−25/16, 1] |
+
+For the last row, at cap four and zero tolerance the lower endpoint
+improves from −15/8 to −51/32. Its excess over the true range drops
+from 5/16 to 1/32. All endpoints in this example are exactly
+representable, so the remaining gap comes from interval dependence.
+
+[The native comparison](hardware/check_box.py) counts interval
+operations through cap four and checks all coefficient bounds against
+continuous extrema. The count excludes integer scheduling work.
+
+| Case | Tolerance | Interior certified | Affine certified | Interior operations | Affine operations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| x(x − 3) | 0 | 3/6 | 6/6 | 1,596 | 116 |
+| Unequal-width strip | 0 | 4/7 | 7/7 | 3,098 | 189 |
+| x(x − y − 1/2) | 1/4 | 4/7 | 5/7 | 2,913 | 4,540 |
+| Eight seeded dense networks | 1/4 | 145/184 | 161/184 | 102,021 | 153,397 |
+
+For the dense networks, sum the excess of each interval width over its
+exact range width. At tolerance 1/4 the affine pass reduces this sum
+by 54.54% at the root and by 29.05% at cap four. At cap four, 85 of
+184 intervals narrow and the rest are unchanged. The additional work
+per node pays off most when it avoids substantial subdivision.
+
+Including the curvature overflow case, each strategy ran 2,240 requests
+across four caller rounding modes on arm64. Both interior and affine
+returned 1,916 enclosures and 324 expected unknowns. Fully certified
+requests rose from 840 to 1,036. This suite includes repeated caps
+and boundary tolerances selected to exercise the stopping rule.

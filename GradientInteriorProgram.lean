@@ -87,7 +87,7 @@ def vertex (a b : Form) (lower : Bool) (threshold : Int) : Option (Int × Int) :
   if 0 < num ∧ num < den ∧ (if lower then 0 < A ∧ diff ≤ 0 else A < 0 ∧ 0 ≤ diff)
   then some (num,den) else none
 
-private def axis? (units : F → Int) (hint : Vector Influence n) (X : Box F n) :
+def axis? (units : F → Int) (hint : Vector Influence n) (X : Box F n) :
     Option (Fin n) := Id.run do
   let mut best := none
   let mut score := 0

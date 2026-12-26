@@ -8,9 +8,9 @@ import sys
 
 from check_adaptive import decoded
 from check_dot import rounded_pair
-from check_refinement import Unknown, decode, hull, midpoint, point, select, sub, word
+from check_refinement import Unknown, chord, decode, factors, hull, midpoint, point, select, sub, word
 from check_two_hidden import cases, exact, net, oracle
-from gradient_width import extrema, inside
+from gradient_width import extrema, inside, width
 
 
 def continuous(data):
@@ -89,6 +89,15 @@ def split(box, hint):
     return best
 
 
+def products_on_axis(n, h, k, axis):
+    for j in range(h):
+        yield j*(n+1)+axis
+    for l in range(k):
+        start = h*(n+1)+l*(h+2)
+        yield from range(start, start+h)
+        yield start+h+1
+
+
 def interior_points(data, box, hint, parent, eps):
     """Recover each quadratic by interpolation at three exact rational points.
     The compiled selector instead propagates integer affine factors."""
@@ -98,12 +107,8 @@ def interior_points(data, box, hint, parent, eps):
     if not any(scores):
         return
     i = scores.index(max(scores))
-    indices = [j*(n+1)+i for j in range(h)]
-    for l in range(k):
-        offset = h*(n+1)+l*(h+2)
-        indices.extend([*(offset+j for j in range(h)), offset+h+1])
     targets = []
-    for q in indices:
+    for q in products_on_axis(n, h, k, i):
         (a, b), upper, lower = parent[q]
         lo, hi = decode(a)+eps, decode(b)-eps
         if (upper > lo) != (lower < hi):
@@ -141,13 +146,45 @@ def interior_points(data, box, hint, parent, eps):
                 break
 
 
-def reference(data, guided, interior=False):
+def affine_bounds(data, hint, base):
+    """Replay both interval faces, including signed zeros and local overflow."""
+    x, w, _, u, *_ = data
+    n, h, k = len(x), len(w), len(u)
+    scores = [(decode(b)-decode(a))*abs(s) for (a, b), s in zip(x, hint[2], strict=True)]
+    if not any(scores):
+        return base
+    axis = scores.index(max(scores))
+    try:
+        p, left = factors(data, 0, axis)
+        q, right = factors(data, 1, axis)
+    except Unknown:
+        return base
+    if p != q:
+        return base
+    out = list(base)
+    for i in products_on_axis(n, h, k, axis):
+        (a, c), (b, d) = left[i], right[i]
+        if any(all(decode(v) == 0 for v in pair) for pair in (a+b, c+d)):
+            continue
+        try:
+            lo, hi = chord(a, b, c, d)
+        except Unknown:
+            continue
+        l, r = base[i]
+        out[i] = select(l, lo, False), select(r, hi, True)
+        assert inside(decoded(out[i]), decoded(base[i]))
+    return out
+
+
+def reference(data, guided, interior=False, affine=False):
     hint = guidance(data) if guided else None
     x, *params = data
 
     @lru_cache(None)
     def run(box):
-        return oracle((list(box), *params))
+        node = (list(box), *params)
+        base = oracle(node)
+        return affine_bounds(node, hint, base) if affine and base else base
 
     @lru_cache(None)
     def assess(box):
@@ -231,6 +268,10 @@ def fixtures():
     big = float.fromhex("0x1.fffffffffffffp1023")
     # The first width overflows, although the gradient itself stays finite.
     yield 'width_overflow', net([(-big, big), (1, 2)], [(0, 1)], [0], [(1,)], [0], [1], 0, 1.5)
+    # Subtracting the two x endpoints overflows in the dW chord. The
+    # activation products in the same pass can still improve.
+    yield 'curvature_overflow', net([(-2**1023, 2**1023)], [(2**-1024,)], [1],
+                                    [(1,)], [0], [1], 0, 2)
     yield 'thin', net([(2**-1074, 2**-1073), (1, 2)], [(0, 1)], [0], [(1,)], [0], [1], 0, 3)
     yield 'four', net([(-1, 1)]*4, [(1, -1, -1, 1)], [5], [(1,)], [0], [1], 0, 5)
     # The wide input is absent from the residual but appears in dW.
@@ -256,10 +297,10 @@ def fixtures():
         yield name, data
 
 
-def check(exe, guided, interior=False):
+def check(exe, guided, interior=False, affine=False):
     lines, requests, expected, truth = [], [], {}, {}
     for name, data in fixtures():
-        ref = reference(data, guided, interior)
+        ref = reference(data, guided, interior, affine)
         x, w, b, u, d, v, c, t = data
         tolerances = [0, 0.25, 32] if len(x) >= 2 else [0]
         if name == 'square':
@@ -287,6 +328,8 @@ def check(exe, guided, interior=False):
     arg, label = ("--box-guided", "GUIDED_BOX") if guided else ("--box", "BOX")
     if interior:
         arg, label = "--box-interior", "INTERIOR_BOX"
+    if affine:
+        arg, label = "--box-affine", "AFFINE_BOX"
     result = subprocess.run([exe, arg], input="\n".join(lines)+"\n",
                             text=True, capture_output=True, check=True, timeout=120)
     successes = complete = 0
@@ -315,8 +358,17 @@ def check(exe, guided, interior=False):
 
     assert truth["square"][-1] == (-1, 1) and expected["square", 0, 0][-1][1]
     assert truth["square"][0] == (-1, 2) and truth["edge"][0] == (Q(-25, 16), 1)
-    assert decoded(expected["square", 0, 0][0][0]) == (-2, 2)
-    assert decoded(expected["square", 0, 1][0][0]) == (Q(-3, 2), 2)
+    if affine:
+        assert decoded(expected["square", 0, 0][0][0]) == (Q(-3, 2), 2)
+        assert decoded(expected["edge", 0, 0][0][0]) == (-2, 1)
+        assert all(ok for _, ok in expected["quadratic", 0, 0])
+        assert decoded(expected["quadratic", 0, 0][0][0]) == (Q(-9, 4), -2)
+        overflow = expected["curvature_overflow", 0, 0]
+        assert decoded(overflow[0][0]) == (-3*2**1022, 3*2**1022)
+        assert decoded(overflow[2][0]) == (-1, Q(-3, 4))
+    else:
+        assert decoded(expected["square", 0, 0][0][0]) == (-2, 2)
+        assert decoded(expected["square", 0, 1][0][0]) == (Q(-3, 2), 2)
     assert expected["recover", 0, 1] is None and expected["recover", 0, 2]
     assert expected["kink", 0, 4] is None
     assert expected["width_overflow", 0, 4] and expected["thin", 0, 4]
@@ -326,20 +378,21 @@ def check(exe, guided, interior=False):
             assert expected[name, 0, cap][-1][1] == guided
     assert (expected["cancel", 0, 1] is not None) == guided
     assert all(ok for _, ok in expected["strip", word(0.25), 3]) == guided
-    for name, tol in [("quadratic", 1.75), ("negative", 1.75),
-                      ("edge", 23/16), ("maximum", 23/16)]:
-        assert expected[name, word(tol), 0][0][1] == interior, name
-        assert not expected[name, word(tol)-1, 0][0][1], name
-    assert expected["activation1", word(1.75), 0][2][1] == interior
-    assert expected["activation2", word(1.75), 0][4][1] == interior
-    assert not expected["activation2", word(1.75), 0][2][1]
-    assert truth["third"][0][0] == Q(-16, 3)
-    assert expected["third", word(14/3), 0][0][1] == interior
-    # The exact vertex at 5/3 would meet the gap threshold. Its nearest
-    # word, evaluated with directed operations, needs one more tolerance ulp.
-    assert truth["veto"][0][0] == Q(-25, 3)
-    assert not expected["veto", word(17/3), 0][0][1]
-    assert expected["veto", word(17/3)+1, 0][0][1] == interior
+    if not affine:
+        for name, tol in [("quadratic", 1.75), ("negative", 1.75),
+                          ("edge", 23/16), ("maximum", 23/16)]:
+            assert expected[name, word(tol), 0][0][1] == interior, name
+            assert not expected[name, word(tol)-1, 0][0][1], name
+        assert expected["activation1", word(1.75), 0][2][1] == interior
+        assert expected["activation2", word(1.75), 0][4][1] == interior
+        assert not expected["activation2", word(1.75), 0][2][1]
+        assert truth["third"][0][0] == Q(-16, 3)
+        assert expected["third", word(14/3), 0][0][1] == interior
+        # The exact vertex at 5/3 would meet the gap threshold. Its nearest
+        # word, evaluated with directed operations, needs one more tolerance ulp.
+        assert truth["veto"][0][0] == Q(-25, 3)
+        assert not expected["veto", word(17/3), 0][0][1]
+        assert expected["veto", word(17/3)+1, 0][0][1] == interior
     assert costs["square", word(32), 4] < costs["square", 0, 4]
     print(f"PASS {label} refinement: {len(lines)} requests across four modes, {successes} enclosures, "
           f"{complete} fully certified, {len(lines)-successes} unknowns")
@@ -362,12 +415,31 @@ def check(exe, guided, interior=False):
         rows = expected[name, word(tol), 0]
         print(f"{label} {name}, tolerance {tol}: {sum(ok for _, ok in rows)}/{len(rows)} "
               f"certified at root, {costs[name, word(tol), 4]} interval ops at cap 4")
-    return costs
+    # Compare with the exact continuous range. Every raw endpoint above
+    # has already been matched to the compiled output in every mode.
+    excess = {}
+    for cap in (0, 4):
+        excess[cap] = [
+            width(decoded(pair))-width(true)
+            for name in (f"seed{i}" for i in range(8))
+            for (pair, _), true in zip(expected[name, word(0.25), cap], truth[name], strict=True)
+        ]
+    return costs, excess
 
 
 if __name__ == "__main__":
-    baseline = check(sys.argv[1], False)
-    guided = check(sys.argv[1], True)
-    interior = check(sys.argv[1], True, True)
+    baseline, _ = check(sys.argv[1], False)
+    guided, _ = check(sys.argv[1], True)
+    interior, old = check(sys.argv[1], True, True)
+    affine, new = check(sys.argv[1], True, True, True)
+    assert affine["quadratic", 0, 4] < interior["quadratic", 0, 4]
     assert interior["quadratic", word(1.75), 4] < guided["quadratic", word(1.75), 4]
     assert guided["strip", word(0.25), 4] < baseline["strip", word(0.25), 4]
+    for cap in (0, 4):
+        pairs = list(zip(old[cap], new[cap], strict=True))
+        narrower = sum(a > b for a, b in pairs)
+        wider = sum(a < b for a, b in pairs)
+        reduction = 1-sum(new[cap])/sum(old[cap])
+        assert narrower > 0 and (cap != 0 or wider == 0)
+        print(f"Dense affine vs interior, cap {cap}, tolerance 1/4: {narrower}/{len(pairs)} "
+              f"narrower, {wider} wider, total excess width down {float(reduction):.2%}")

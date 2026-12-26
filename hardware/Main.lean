@@ -1,3 +1,4 @@
+import GradientAffineProgram
 import GradientInteriorProgram
 import GradientBoxProgram
 import CertifiedGradientProgram
@@ -1013,7 +1014,7 @@ private def boxPlan {n h k : Nat} (ops : DirectedGradient.Engine Float IO) (tol 
         best := some i
   return best
 
-private def boxGradient {n h k : Nat} (guided interior : Bool) (depth : Nat) (counter : IO.Ref Nat)
+private def boxGradient {n h k : Nat} (guided interior affine : Bool) (depth : Nat) (counter : IO.Ref Nat)
     (tol : Float) (flags : IO.Ref (List Bool))
     (W : Fin h → Fin n → Float) (b : Fin h → Float) (U : Fin k → Fin h → Float)
     (d v : Fin k → Float) (c : Float) (X : Fin n → Bounds Float) (t : Float) :
@@ -1021,12 +1022,14 @@ private def boxGradient {n h k : Nat} (guided interior : Bool) (depth : Nat) (co
   unless tol.isFinite && !finiteLt tol 0.0 && t.isFinite && validBox X &&
       validLayer W b && validParams U d v c do return none
   let ops := counted counter
-  let eval := GradientBox.evaluate ops W b U d v c t
   let hint := if guided then
       some (GradientBox.influences (2^1074) (fun i => units (X i).lo)
         (fun j i => units (W j i)) (fun j => units (b j))
         (fun l j => units (U l j)) (fun l => units (d l)) (fun l => units (v l)))
     else none
+  let eval := match affine, hint with
+    | true, some f => GradientAffine.evaluate ops (GradientInterior.axis? units f) W b U d v c t
+    | _, _ => GradientBox.evaluate ops W b U d v c t
   let sides := match hint with
     | none => GradientBox.standard n
     | some f => GradientBox.guided (fun i => decide (0 < f[i].slope))
@@ -1082,12 +1085,13 @@ private def entries {n h : Nat} (r : Fin h → DirectedBackpropProgram.Row Float
     (List.finRange n).map (r j).dw ++ [(r j).db, (r j).dv]) ++ [dc]
 
 inductive Request where
-  | forward | backprop | batchSum | batchMean | twoHidden | refine | uniformCount | adaptive | certify | box | guidedBox | interiorBox
+  | forward | backprop | batchSum | batchMean | twoHidden | refine | uniformCount | adaptive | certify | box | guidedBox | interiorBox | affineBox
   deriving BEq
 
 /-- Qualification protocol; dimension limits apply only to this test client. -/
 def serve (request : Request) : IO Unit := do
-  let guided := request == .guidedBox || request == .interiorBox
+  let interior := request == .interiorBox || request == .affineBox
+  let guided := request == .guidedBox || interior
   let isBox := request == .box || guided
   let withTolerance := request == .certify || isBox
   let profile := request == .adaptive || request == .uniformCount || withTolerance
@@ -1151,7 +1155,7 @@ def serve (request : Request) : IO Unit := do
       if isBox then do
         let some (tol,flags) := certify | throw (IO.userError "missing box tolerance")
         let some count := counter | throw (IO.userError "missing box counter")
-        boxGradient guided (request == .interiorBox) depth count tol flags W b U d V c (X 0) (t 0)
+        boxGradient guided interior (request == .affineBox) depth count tol flags W b U d V c (X 0) (t 0)
       else if refining then
         refined depth (request == .adaptive) counter certify W b U d V c (X 0) (t 0)
       else
@@ -1184,6 +1188,7 @@ def serve (request : Request) : IO Unit := do
       | .certify => "CERTIFY"
       | .box => "BOX"
       | .guidedBox => "GUIDED_BOX"
+      | .affineBox => "AFFINE_BOX"
       | .interiorBox => "INTERIOR_BOX"
     let suffix ← match counter with
       | none => pure ""
@@ -1201,6 +1206,7 @@ def main (args : List String) : IO Unit := do
   if args == ["--dot"] then DotNative.serve
   else if args == ["--relu"] then ReluNative.serve .forward
   else if args == ["--backprop"] then ReluNative.serve .backprop
+  else if args == ["--box-affine"] then ReluNative.serve .affineBox
   else if args == ["--box-interior"] then ReluNative.serve .interiorBox
   else if args == ["--box-guided"] then ReluNative.serve .guidedBox
   else if args == ["--box"] then ReluNative.serve .box

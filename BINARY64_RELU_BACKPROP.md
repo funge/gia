@@ -179,6 +179,10 @@ computes both extrema and the rational inputs that attain them.
 The [selective binary64 client](GRADIENT_WIDTH.md#selective-interior-witnesses-in-binary64)
 uses at most two extra directed point evaluations per successful box
 to try to certify coefficients before splitting.
+The [shared affine client](GRADIENT_WIDTH.md#shared-affine-bounds-across-opposite-faces)
+also tightens the outer bounds by propagating both factors between
+opposite faces of the input box. On x(x − 3) it recovers the exact
+interval [−9/4, −2] before any subdivision.
 
 ### Proved examples
 
