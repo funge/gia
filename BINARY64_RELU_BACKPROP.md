@@ -196,6 +196,11 @@ The [low-rank client](GRADIENT_WIDTH.md#low-rank-products-in-the-affine-image)
 retains the two affine values together as all inputs vary. On [1, 2]²
 it bounds (x + y)(3x + 2y − 17) by the tightest binary64 enclosure
 of [−361/12, −24] before subdivision.
+The [zonotope witness client](GRADIENT_WIDTH.md#extremum-witnesses-from-the-zonotope)
+also reconstructs inputs from the support segments. A directed point
+evaluation at each accepted input supplies evidence for stopping.
+On [1, 2]³, it recovers (3/2, 3/2, 3/2) for the minimum of
+(3s − 27)s with s = x + y + z.
 
 ### Proved examples
 

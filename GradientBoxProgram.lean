@@ -118,21 +118,23 @@ def assess (eval : Box F n → m (Option (Q → Bounds F))) (X : Box F n)
   let w ← gather e eval X sides (fun q => ⟨(G q).hi,(G q).lo⟩)
   return some fun q => ⟨G q, w q⟩
 
-/-- A single coordinate may move off a corner. The caller proposes
-a value, never a bound or a gradient. -/
-structure Trial (F : Type) (n : Nat) where
-  side : Fin n → Bool
-  axis : Fin n
-  value : F
+/-- Edge proposals use a strict interior word. A general sample can
+also represent support corners or move several coordinates together. -/
+inductive Trial (F : Type) (n : Nat) where
+  | edge (side : Fin n → Bool) (axis : Fin n) (value : F)
+  | sample (values : Fin n → F)
 
 abbrev Suggest (F Q : Type) (n : Nat) :=
   Box F n → Table F Q → List (Trial F n)
 
-def edgePoint (X : Box F n) (p : Trial F n) : Box F n :=
-  fun i => if i = p.axis then point p.value else cornerAt X p.side i
+def trialPoint (X : Box F n) : Trial F n → Box F n
+  | .edge side axis value => fun i => if i = axis then point value else cornerAt X side i
+  | .sample values => fun i => point (values i)
 
-def interior (finite : F → Bool) (X : Box F n) (p : Trial F n) : Bool :=
-  finite p.value && e.lt (X p.axis).lo p.value && e.lt p.value (X p.axis).hi
+def accepted (finite : F → Bool) (X : Box F n) : Trial F n → Bool
+  | .edge _ axis value => finite value && e.lt (X axis).lo value && e.lt value (X axis).hi
+  | .sample values => (List.finRange n).all fun i =>
+      finite (values i) && !e.lt (values i) (X i).lo && !e.lt (X i).hi (values i)
 
 /-- Failed trials leave the evidence intact. Even a successful trial
 changes only the witness pair, preserving the whole-box enclosure. -/
@@ -141,8 +143,8 @@ def probe (finite : F → Bool) (eval : Box F n → m (Option (Q → Bounds F)))
     List (Trial F n) → Table F Q → m (Table F Q)
   | [], G => pure G
   | p :: ps, G => do
-    if interior e finite X p then
-      let sample ← eval (edgePoint X p)
+    if accepted e finite X p then
+      let sample ← eval (trialPoint X p)
       probe finite eval X ps (fun q => ⟨(G q).box, observe e (G q).evidence q sample⟩)
     else probe finite eval X ps G
 
