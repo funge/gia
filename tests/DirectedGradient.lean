@@ -1,3 +1,4 @@
+import GradientLowRank
 import GradientQuadratic
 import GradientJoint
 import GradientAffine
@@ -309,6 +310,34 @@ noncomputable def testSlice (u : Bounds ℚ) : Option (ℚ × ℚ) := Id.run do
 
 theorem curvature_guard :
     testSlice ⟨0,0⟩ = some (4,6) ∧ testSlice ⟨0,1⟩ = none ∧ testSlice ⟨1,1⟩ = none := by
+  decide +kernel
+
+-- Output weight 0 has gradient (x+y)(wx+zy−target). The first
+-- example has its minimum at (7/6,2). In the second the generators tie.
+noncomputable def planar (w z target : ℚ) : Option (ℚ × ℚ) := Id.run do
+  let some g := GradientLowRank.evaluate (n := 2) (h := 2) (k := 2) engine quotient
+    (fun _ => some 0) (fun j i => if j = 0 then 1 else if i = 0 then w else z)
+    (fun _ => 0) (fun j i => if j = i then 1 else 0) (fun _ => 0)
+    (fun j => if j = 0 then 0 else 1) 0 target (fun _ => ⟨1,2⟩) | return none
+  let r := g (.output 0)
+  return some (r.lo,r.hi)
+
+set_option maxHeartbeats 6000000 in
+theorem planar_extrema :
+    planar 3 2 17 = some (-361/12,-24) ∧
+    planar 3 3 18 = some (-27,-24) ∧
+    planar 1 (-1) 0 = none := by decide +kernel
+
+-- A second, unresolved denominator invalidates the entire sweep.
+-- An exactly zero slope is safely omitted from the candidate list.
+noncomputable def guardedSweep (v : Bounds ℚ) : Option (ℚ × ℚ) := Id.run do
+  let A : GradientJoint.Form ℚ 2 := ⟨fun _ => ⟨1,1⟩,⟨0,0⟩⟩
+  let B : GradientJoint.Form ℚ 2 := ⟨fun i => if i = 0 then ⟨1,1⟩ else v,⟨0,0⟩⟩
+  let some p := GradientLowRank.enclose engine quotient (fun _ => ⟨-1,1⟩) A B | return none
+  return some (p.lo,p.hi)
+
+theorem rank_guard :
+    guardedSweep ⟨0,1⟩ = none ∧ guardedSweep ⟨0,0⟩ = some (-1/4,2) := by
   decide +kernel
 
 end GeneralizedIntervalArithmetic.DirectedGradientChecks

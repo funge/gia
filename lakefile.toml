@@ -741,3 +741,12 @@ name = "GradientQuadraticProgram"
 
 [[lean_lib]]
 name = "GradientQuadratic"
+
+[[lean_lib]]
+name = "GradientZonotope"
+
+[[lean_lib]]
+name = "GradientLowRankProgram"
+
+[[lean_lib]]
+name = "GradientLowRank"

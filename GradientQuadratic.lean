@@ -14,7 +14,7 @@ variable {F : Type} {decode : F → Option ℝ} {e : Engine F Id} {n h k : ℕ}
 private theorem singleton {w : F} (h : decode w = some t) :
     Contains decode (point w) t := ⟨_,_,h,h,le_rfl,le_rfl⟩
 
-private theorem between (ha : Contains decode R a) (hb : Contains decode R b)
+theorem between (ha : Contains decode R a) (hb : Contains decode R b)
     (lo : a ≤ t) (hi : t ≤ b) : Contains decode R t := by
   obtain ⟨l,r,hl,hr,h⟩ := ha
   obtain ⟨l',r',hl',hr',h'⟩ := hb

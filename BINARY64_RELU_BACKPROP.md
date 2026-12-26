@@ -192,6 +192,10 @@ fixes monotone coordinates at their extremal endpoints and keeps one
 remaining coordinate symbolic in both factors. For x(3x − y − 7) on
 [1, 2]² it gives [−27/4, −4] at the root, including the minimum
 at (3/2, 2).
+The [low-rank client](GRADIENT_WIDTH.md#low-rank-products-in-the-affine-image)
+retains the two affine values together as all inputs vary. On [1, 2]²
+it bounds (x + y)(3x + 2y − 17) by the tightest binary64 enclosure
+of [−361/12, −24] before subdivision.
 
 ### Proved examples
 
