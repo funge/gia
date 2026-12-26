@@ -1,3 +1,4 @@
+import GradientAffine
 import GradientInterior
 import GradientBox
 import AuditPolicy
@@ -243,6 +244,22 @@ set_option exponentiation.threshold 2200 in
     nearestWord (4*2^1074) 3 = some 0x3ff5555555555555 ∧
     nearestWord (5*2^1074) 3 = some 0x3ffaaaaaaaaaaaab ∧
     nearestWord (2^2098) 1 = none ∧ nearestWord 0 0 = none
+
+noncomputable def shared (y : ℚ) (target : ℚ) (axis : Option (Fin 2)) :
+    Option (ℚ × ℚ) := Id.run do
+  let some g := GradientAffine.evaluate (n := 2) (h := 1) (k := 1) engine (fun _ => axis)
+    (fun _ i => if i = 0 then 1 else y) (fun _ => 2) (fun _ _ => 1) (fun _ => 0)
+    (fun _ => 1) 0 target (fun _ => ⟨1,2⟩) | return none
+  let r := g (.weight₁ 0 0)
+  return some (r.lo,r.hi)
+
+-- x(x-3) and x(x-y-1/2) with x,y independently in [1,2].
+set_option maxHeartbeats 2000000 in
+theorem opposite_faces :
+    shared 0 5 none = some (-4,-1) ∧ shared 0 5 (some 0) = some (-9/4,-2) ∧
+    shared (-1) (5/2) none = some (-3,1) ∧ shared (-1) (5/2) (some 0) = some (-2,1) ∧
+    shared (-1) (5/2) (some 1) = some (-3,1) ∧ shared (-2) 0 (some 0) = none := by
+  decide +kernel
 
 end GeneralizedIntervalArithmetic.DirectedGradientChecks
 

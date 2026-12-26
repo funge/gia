@@ -155,8 +155,11 @@ def visit (finite : F → Bool) (suggest : Suggest F Q n) (sides : Corners n)
 def join (L R : Cell F) : Cell F :=
   ⟨hull e.mn e.mx ⟨L.box,R.box⟩, pool e L.evidence R.evidence⟩
 
+def intersect (P R : Bounds F) : Bounds F :=
+  ⟨e.mx P.lo R.lo, e.mn P.hi R.hi⟩
+
 def meet (P R : Cell F) : Cell F :=
-  ⟨⟨e.mx P.box.lo R.box.lo, e.mn P.box.hi R.box.hi⟩, pool e P.evidence R.evidence⟩
+  ⟨intersect e P.box R.box, pool e P.evidence R.evidence⟩
 
 /-- A complete pair of children can recover a failed parent. A partial
 cover can never replace a parent, even when its one good half is tight. -/

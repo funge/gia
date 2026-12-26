@@ -31,7 +31,7 @@ def mul(a, b):
     return require(multiply(a, b))
 
 
-def factors(data, side):
+def factors(data, side, axis=None):
     """Propagate directed endpoint words and independently certify each mask."""
     x, w, b, u, d, v, c, t = data
 
@@ -48,7 +48,8 @@ def factors(data, side):
                                if lo > 0 else point(0))
         return masks, activations
 
-    inputs = [point(pair[side]) for pair in x]
+    inputs = [point(pair[side]) if axis is None or i == axis else pair
+              for i, pair in enumerate(x)]
     first, a = layer(inputs, w, b)
     second, z = layer(a, u, d)
     error = sub(require(affine(z, v, c)), point(t))

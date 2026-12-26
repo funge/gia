@@ -723,3 +723,9 @@ name = "GradientInteriorProgram"
 
 [[lean_lib]]
 name = "GradientInterior"
+
+[[lean_lib]]
+name = "GradientAffineProgram"
+
+[[lean_lib]]
+name = "GradientAffine"
