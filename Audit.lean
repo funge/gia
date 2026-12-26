@@ -1,3 +1,4 @@
+import GradientJoint
 import GradientAffine
 import GradientInterior
 import GradientEdgeWitness
@@ -2294,6 +2295,10 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.CertifiedGradient.enclose_sound
 #audit_axioms GeneralizedIntervalArithmetic.CertifiedGradient.remaining
 #audit_axioms GeneralizedIntervalArithmetic.CertifiedGradient.nested
+#audit_axioms GeneralizedIntervalArithmetic.GradientJoint.polar_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientJoint.entries_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientJoint.improves
+#audit_axioms GeneralizedIntervalArithmetic.GradientJoint.evaluate_sound
 #audit_axioms GeneralizedIntervalArithmetic.GradientAffine.faces_cover
 #audit_axioms GeneralizedIntervalArithmetic.GradientAffine.factors_sound
 #audit_axioms GeneralizedIntervalArithmetic.GradientAffine.improves

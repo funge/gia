@@ -183,6 +183,10 @@ The [shared affine client](GRADIENT_WIDTH.md#shared-affine-bounds-across-opposit
 also tightens the outer bounds by propagating both factors between
 opposite faces of the input box. On x(x − 3) it recovers the exact
 interval [−9/4, −2] before any subdivision.
+The [joint client](GRADIENT_WIDTH.md#joint-affine-bounds-in-all-input-coordinates)
+retains coefficients for every input and combines the factors before
+squaring. On [1, 2]² it recovers the exact range [−25/16, 1] for
+x(x − y − 1/2) at the root.
 
 ### Proved examples
 
