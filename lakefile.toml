@@ -756,3 +756,9 @@ name = "GradientWitnessProgram"
 
 [[lean_lib]]
 name = "GradientWitness"
+
+[[lean_lib]]
+name = "GradientOptimalProgram"
+
+[[lean_lib]]
+name = "GradientOptimal"

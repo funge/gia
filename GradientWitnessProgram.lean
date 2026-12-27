@@ -89,7 +89,7 @@ def realize (units : F → Int) (word : Binary64.Word → F) (X : Box F n)
     return word raw
   if hy : y.size = n then return ⟨y,hy⟩ else none
 
-private def products (n h k : Nat) : List (Coord n h k) :=
+def products (n h k : Nat) : List (Coord n h k) :=
   (List.finRange h).flatMap (fun j => (List.finRange n).map (.weight₁ j ·)) ++
   (List.finRange k).flatMap (fun l => (List.finRange h).map (.weight₂ l ·) ++ [.output l])
 

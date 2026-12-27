@@ -1,3 +1,4 @@
+import GradientOptimal
 import GradientWitness
 import GradientLowRank
 import GradientQuadratic
@@ -369,6 +370,34 @@ theorem sample_guard :
     checked 1 2 true = true ∧ checked (3/2) (3/2) true = true ∧
     checked 0 2 true = false ∧ checked 1 3 true = false ∧ checked 1 2 false = false := by
   decide +kernel
+
+section Optimal
+open GradientOptimal
+
+-- The two signed zeros share a key. Around 1 the two spacings differ.
+#guard neighbor true 0 == 1 && neighbor true (2^63) == 1
+#guard neighbor false 0 == 2^63+1 && neighbor false (2^63) == 2^63+1
+#guard neighbor true (2^63+1) == 2^63 && neighbor false 1 == 0
+#guard neighbor true 0x000fffffffffffff == 0x0010000000000000
+#guard neighbor false 0x3ff0000000000000 == 0x3fefffffffffffff
+#guard neighbor true 0x3ff0000000000000 == 0x3ff0000000000001
+#guard !(excludes true 0x7fefffffffffffff 0 1)
+#guard !(excludes false 0xffefffffffffffff 0 1)
+
+-- One half of the least subnormal forces both endpoints. A sample
+-- exactly at the inward neighbor cannot rule out moving to it.
+#guard check ⟨0,1⟩ [⟨fun _ => 1,2⟩] ()
+#guard check ⟨2^63+1,0⟩ [⟨fun _ => -1,2⟩] ()
+#guard !(check ⟨0,1⟩ [⟨fun _ => 1,1⟩] ())
+#guard !(check ⟨0,2⟩ [⟨fun _ => 1,1⟩] ())
+#guard check ⟨0,2⟩ [⟨fun _ => 0,1⟩, ⟨fun _ => 2,1⟩] ()
+#guard !(check ⟨0,0⟩ ([] : List (Score Unit)) ())
+
+#guard inside (fun _ : Fin 1 => ⟨scale,2*scale⟩) ⟨#v[4*scale],3⟩
+#guard !(inside (fun _ : Fin 1 => ⟨scale,2*scale⟩) ⟨#v[7*scale],3⟩)
+#guard !(inside (fun _ : Fin 1 => ⟨0,1⟩) ⟨#v[0],0⟩)
+#guard !(inside (fun _ : Fin 0 => ⟨0,0⟩) ⟨#v[],-1⟩)
+end Optimal
 
 end GeneralizedIntervalArithmetic.DirectedGradientChecks
 
