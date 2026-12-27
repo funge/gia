@@ -278,7 +278,7 @@ def joint_bounds(data, base, quadratic=False, low_rank=False):
 
 
 def reference(data, guided, interior=False, affine=False, joint=False, quadratic=False, low_rank=False,
-              witness=False):
+              witness=False, optimal=False):
     hint = guidance(data) if guided else None
     x, *params = data
 
@@ -313,6 +313,13 @@ def reference(data, guided, interior=False, affine=False, joint=False, quadratic
         return upper-decode(a) <= eps and decode(b)-lower <= eps
 
     @lru_cache(None)
+    def tightest(box):
+        # Independent oracle for these small examples. Enumerate the exact
+        # continuous extrema, then round outward just once.
+        return [decoded((rounded_pair(l)[0], rounded_pair(u)[1]))
+                for l, u in continuous((list(box), *params))]
+
+    @lru_cache(None)
     def walk(box, cap, eps):
         parent = assess(box)
         if interior and parent:
@@ -325,7 +332,9 @@ def reference(data, guided, interior=False, affine=False, joint=False, quadratic
                 if sample is not None:
                     parent = [(pair, min(u, decode(b)), max(l, decode(a)))
                               for (pair, u, l), (a, b) in zip(parent, sample, strict=True)]
-        if not cap or (parent and all(ok(cell, eps) for cell in parent)):
+        if not cap or (parent and all(ok(cell, eps) or
+                                     (optimal and decoded(cell[0]) == tightest(box)[i])
+                                     for i, cell in enumerate(parent))):
             return parent
         children = split(box, hint)
         if children is None:
@@ -350,6 +359,9 @@ def reference(data, guided, interior=False, affine=False, joint=False, quadratic
                                        or decode(a) > decode(b) for a, b in x):
             return None
         table = walk(tuple(x), cap, eps)
+        if optimal and table:
+            return [(cell[0], ok(cell, eps), decoded(cell[0]) == best)
+                    for cell, best in zip(table, tightest(tuple(x)), strict=True)]
         return table and [(cell[0], ok(cell, eps)) for cell in table]
 
     return expected
@@ -602,7 +614,7 @@ def check(exe, guided, interior=False, affine=False, joint=False, quadratic=Fals
 
 
 def check_roots(exe):
-    """Compare both native clients with continuous extrema at depth zero."""
+    """Compare native clients with continuous extrema at depth zero."""
     rng = random.Random(20261226)
     data = []
     for i in range(96):
@@ -631,16 +643,18 @@ def check_roots(exe):
         res = subprocess.run([exe, "--box-"+mode], input="\n".join(lines)+"\n",
                              text=True, capture_output=True, check=True, timeout=120)
         for line in res.stdout.splitlines():
-            tag, pairs, env, status, _, flags = line.split()
+            tag, pairs, env, status, _, flags, *optimal = line.split()
+            assert len(optimal) == int(mode == "optimal")
             assert tag == mode.upper().replace("-", "_")+"_BOX" and env == "restored"
             assert status in ("clean", "denormal") and pairs != "none"
-            yield [tuple(map(int, p.split(":"))) for p in pairs.split(",")], flags
+            yield [tuple(map(int, p.split(":"))) for p in pairs.split(",")], flags, *optimal
 
-    total = narrower = old = new = 0
+    total = narrower = old = new = verified = 0
     counts = {0: [0, 0], 2**-12: [0, 0]}
     runs = [run("quadratic"), run("low-rank"), run("witness"),
-            run("low-rank", 2**-12), run("witness", 2**-12)]
-    for d, (before, _), base, samples, relaxed, extra in zip(data, *runs, strict=True):
+            run("low-rank", 2**-12), run("witness", 2**-12), run("optimal")]
+    for d, (before, _), base, samples, relaxed, extra, result in zip(data, *runs, strict=True):
+        assert result[:2] == samples
         after, _ = base
         truth = continuous(d)
         for eps, previous, proposed in [(0, base, samples), (2**-12, relaxed, extra)]:
@@ -656,11 +670,13 @@ def check_roots(exe):
         if d is data[-1]:
             assert before[-5] == after[-5]
         ref = reference(d, True, True, True, True, True, True)(0, 0)
-        for t, a, b, (pair, _) in zip(truth, before, after, ref, strict=True):
+        for t, a, b, (pair, _), bit in zip(truth, before, after, ref, result[2], strict=True):
             assert b == pair and inside(t, decoded(b)) and inside(decoded(b), decoded(a))
+            best = decoded((rounded_pair(t[0])[0], rounded_pair(t[1])[1]))
+            assert bit in "01" and (bit == "0" or decoded(b) == best)
             if d is data[-1]:
                 continue
-            best = decoded((rounded_pair(t[0])[0], rounded_pair(t[1])[1]))
+            verified += bit == "1"
             total += 1
             narrower += decoded(b) != decoded(a)
             old += decoded(a) == best
@@ -670,6 +686,9 @@ def check_roots(exe):
     for eps, (a, b) in counts.items():
         print(f"PASS witness roots: tolerance {eps}, {a} -> {b} of {total} certified")
     assert new > old
+    # Coverage regression for this fixed seed. The search is only proved sound.
+    assert verified == new
+    print(f"PASS optimal roots: {verified}/{new} tightest pairs certified out of {total}")
     print(f"PASS support sweep: {narrower}/{total} narrower, tightest binary64 pairs "
           f"{old} -> {new}, overflow fallback preserved")
 

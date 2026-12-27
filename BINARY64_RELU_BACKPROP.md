@@ -201,6 +201,10 @@ also reconstructs inputs from the support segments. A directed point
 evaluation at each accepted input supplies evidence for stopping.
 On [1, 2]³, it recovers (3/2, 3/2, 3/2) for the minimum of
 (3s − 27)s with s = x + y + z.
+The [optimal stopping client](GRADIENT_WIDTH.md#optimal-binary64-stopping)
+keeps exact rational witnesses to prove that moving either endpoint
+inward would exclude a gradient value. Each coefficient can stop on
+absolute tolerance or binary64 optimality. The two flags stay separate.
 
 ### Proved examples
 

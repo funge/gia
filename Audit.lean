@@ -1,3 +1,4 @@
+import GradientOptimal
 import GradientWitness
 import GradientLowRank
 import GradientQuadratic
@@ -2300,6 +2301,15 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.CertifiedGradient.nested
 #audit_axioms GeneralizedIntervalArithmetic.GradientZonotope.support_segment
 #audit_axioms GeneralizedIntervalArithmetic.GradientZonotope.boundary_segment
+#audit_axioms GeneralizedIntervalArithmetic.GradientOptimal.gradient_exact
+#audit_axioms GeneralizedIntervalArithmetic.GradientOptimal.neighbor_key
+#audit_axioms GeneralizedIntervalArithmetic.GradientOptimal.nearest
+#audit_axioms GeneralizedIntervalArithmetic.GradientOptimal.excludes_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientOptimal.tightest_iff
+#audit_axioms GeneralizedIntervalArithmetic.GradientOptimal.score_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientOptimal.verdict_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientOptimal.done_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientOptimal.sampling_optimal
 #audit_axioms GeneralizedIntervalArithmetic.GradientWitness.improve_line
 #audit_axioms GeneralizedIntervalArithmetic.GradientWitness.recover
 #audit_axioms GeneralizedIntervalArithmetic.GradientWitness.attains

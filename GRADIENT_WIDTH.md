@@ -1274,3 +1274,106 @@ they rose from 975 to 1,267. Across 2,980 requests per client on arm64
 in four caller rounding modes, both clients returned 2,656 enclosures
 and 324 expected unknowns. Fully certified requests rose from 1,896
 to 2,216 across the tested tolerances and depth caps.
+
+## Optimal binary64 stopping
+
+A nonzero endpoint gap can be unavoidable. For example, the minimum
+of x(3x − 8) on [1, 2] is −16/3 at x = 4/3. Neither the input nor the
+minimum has a finite binary expansion. A lower endpoint rounded down
+from −16/3 is already optimal even though its absolute error is positive.
+
+### Exact criterion
+
+Let V be the nonempty set of exact values of one coefficient over the
+real input box. Suppose the finite binary64 interval [L, U] encloses V.
+[GradientOptimal.tightest_iff](GradientOptimal.lean) proves that every
+other finite binary64 enclosure of V contains [L, U] exactly when L = U
+or both of the following hold.
+
+* Some value in V is strictly less than the successor of L.
+* Some value in V is strictly greater than the predecessor of U.
+
+The witnesses may differ. Neither needs to attain an extremum.
+The proof uses numerical order, identifying the two signed zeros.
+If one of the inequalities fails, moving that endpoint inward one
+step still encloses V. Equality with the inward neighbor therefore
+does not suffice. Equality with the current endpoint always suffices
+for that side, including at a finite extreme with no finite successor
+or predecessor. For a singleton value 2⁻¹⁰⁷⁵, both endpoints of
+[0, 2⁻¹⁰⁷⁴] are necessary.
+
+### Checking witnesses and stopping
+
+The [executable checker](GradientOptimalProgram.lean) reuses the guided
+corners and zonotope support segments. It retains an exact rational
+interpolation parameter for the selected candidates. Even a directed
+binary64 evaluation at a perfectly chosen input can lose the strict
+inequality by rounding up to the successor or down to the predecessor.
+
+Each candidate must have a positive denominator D and pass every
+closed input bound. The checker recomputes all six gradient blocks at
+the resulting rational input. With S = 2¹⁰⁷⁴ and R = SD, the integer
+model and inputs have scale R, the two activation layers have scales
+R² and R³, and the residual has scale R⁴. The common gradient scale
+is R⁷. Multiplying a binary64 endpoint in units of 1/S by DR⁶ puts
+it on the same scale. Comparisons use integer arithmetic throughout.
+
+[GradientOptimal.score_sound and verdict_sound](GradientOptimal.lean)
+justify the checked values and the resulting optimality flag. The
+search may miss a witness. A clear bit leaves optimality undecided.
+The proposed masks, scores and ordering need no accuracy guarantee.
+The existing directed evaluator supplies the outer enclosure and
+derivative validity. The new samples only affect stopping.
+
+Use `--box-optimal` with the same input as `--box-witness`. The
+`OPTIMAL_BOX` response keeps the absolute tolerance mask in field six
+and appends a separate optimality mask in field seven. Both fields
+are `-` for an unknown result. At each successful node the planner can
+stop if every coefficient passes at least one test. For example,
+`101010` and `111101` together justify stopping. The depth cap and
+absence of a legal split can still end refinement without a certificate.
+Both masks are computed again for the returned table on the original
+box. A local certificate does not automatically transfer to a parent.
+
+[GradientOptimal.done_sound and sampling_optimal](GradientOptimal.lean)
+prove the mixed stopping rule and connect the optimality verdict to
+a successful adaptive low-rank evaluation. As before, the native
+adapter is tested under decoding and directed arithmetic contracts.
+
+### Measurements against the witness client
+
+At depth cap four and zero tolerance the following fixtures stop at
+the root. Counts cover all gradient blocks. The operations column
+counts directed interval operations and excludes exact integer work.
+
+| Fixture | Zero tolerance | Optimal | Directed operations, witness → optimal |
+| --- | ---: | ---: | ---: |
+| x(3x − 8) | 3/6 | 6/6 | 2,673 → 317 |
+| (x + y)(3x + 2y − 17) | 13/15 | 15/15 | 16,199 → 1,779 |
+| (x + y + z)(2x + 3y + 4z − 27) | 15/17 | 17/17 | 45,107 → 2,952 |
+
+The new mode stays opt-in. On the eight dense networks, zero of
+184 coefficients earned optimality at cap four. Directed counts
+stayed at 1,355,528 with zero tolerance and 48,162 at 1/4096.
+At 1/4096 all 184 already passed the tolerance test. A local arm64
+run took about 65 ms for the eight networks with witnesses and 183 ms
+with the extra check. On the three-input fixture above the time fell
+from 74 ms to 14 ms. Times are medians of three batches after warm-up,
+alternating client order with other checks running. They include process
+startup, using caller mode zero and four repetitions per batch for the
+three-input fixture with time divided by four.
+
+The [native regression suite](hardware/check_optimal.py) compares raw
+endpoints, both masks and depth-dependent stopping with an independent
+enumeration of exact edge extrema rounded outward once. Across four
+caller rounding modes, 1,248 requests gave 1,012 enclosures and 236
+expected unknowns. The [Lean checks](tests/DirectedGradient.lean)
+cover zero signs, subnormal steps, unequal spacings around one, finite
+extremes, strict comparisons and invalid rational samples.
+
+On the separate [96 seeded boxes](hardware/check_box.py) with two to
+five inputs, 1,507 of 1,728 root intervals were already the tightest
+binary64 enclosures. The new test identified all 1,507 and flagged
+none of the other 221. Only 1,267 passed the zero-tolerance test.
+This measures coverage on those examples. The proof of the executable
+checker guarantees soundness for arbitrary proposals.
