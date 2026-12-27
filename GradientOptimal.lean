@@ -133,7 +133,7 @@ theorem scale_pos : 0 < (scale : ℝ) := by
   unfold scale
   positivity
 
-private theorem unpack {w : Word} {x : ℝ} (hw : Binary64.real w = some x) :
+theorem unpack {w : Word} {x : ℝ} (hw : Binary64.real w = some x) :
     ∃ q : ℚ, Binary64.decode w = some q ∧ (q:ℝ) = x := by
   cases h : Binary64.decode w <;> simp [Binary64.real,h] at hw ⊢
   exact hw
@@ -187,7 +187,7 @@ theorem neighbor_key (up : Bool) {w : Nat} {a : ℝ} (hw : Binary64.real w = som
     if up then key (neighbor up w) = key w + 1 else key (neighbor up w) + 1 = key w := by
   exact (step up hw).2
 
-private theorem order {w v : Word} {a b : ℝ}
+theorem order {w v : Word} {a b : ℝ}
     (hw : Binary64.real w = some a) (hv : Binary64.real v = some b) :
     key w ≤ key v ↔ a ≤ b := by
   obtain ⟨_,h₁,rfl⟩ := unpack hw
@@ -315,7 +315,7 @@ def Tightest (P : Bounds Word) (values : Set ℝ) : Prop :=
       values ⊆ Set.Icc a b → a ≤ l ∧ u ≤ b
 
 open Binary64Key in
-private theorem key_range (w : Nat) : finite w = true ↔ w < 2^64 ∧
+theorem key_range (w : Nat) : finite w = true ↔ w < 2^64 ∧
     signBit - 0x7ff0000000000000 < key w ∧ key w < signBit + 0x7ff0000000000000 := by
   simp only [finite,decide_eq_true_eq,key,signBit]
   split <;> omega

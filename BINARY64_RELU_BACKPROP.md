@@ -208,6 +208,11 @@ absolute tolerance or binary64 optimality. The two flags stay separate.
 The [rational bounds client](GRADIENT_WIDTH.md#direct-bounds-from-rational-extrema)
 checks all support segments and uses their exact rational values to
 contract the outer bounds. It then runs the same optimality test.
+The [complete client](GRADIENT_WIDTH.md#complete-binary64-gradient-evaluation)
+uses the same rational sweep directly. It returns the tightest binary64
+interval for every coefficient whenever both hidden layers are strictly
+stable and all gradient values are within the finite binary64 range.
+Even intermediate activations may exceed that range.
 
 ### Proved examples
 

@@ -87,13 +87,48 @@ def choose (lower : Bool) (x y : Ratio) : Ratio :=
 
 /-- Suggest a directed endpoint, then validate the pair independently
 against every exact candidate before accepting any contraction. -/
-def propose (lower : Bool) (x : Ratio) : Option Word := do
+def estimate (lower : Bool) (x : Ratio) : Option Word := do
   let D := x.den*scale^6
   let w ← nearestWord x.num D
   let z ← shiftedUnits w
   if (if lower then x.num < z*D else z*D < x.num) then
     return GradientOptimal.neighbor (!lower) w
   return w
+
+/-- Inclusive keys of the finite binary64 values, collapsing both zeros. -/
+def firstKey : Nat := 0x0010000000000001
+def lastKey : Nat := 0xffefffffffffffff
+
+/-- Enumerate in increasing order for rounding down and decreasing
+order for rounding up. Choose the sign of an underflowed zero. -/
+def wordAt (lower negative : Bool) (i : Nat) : Word :=
+  let k := if lower then i else 2^64-i
+  if k = 2^63 then (if negative then 2^63 else 0)
+  else if k < 2^63 then 2^64-k else k-2^63
+
+def lastTrue (p : Nat → Bool) : Nat → Nat → Nat → Nat
+  | 0, l, _ => l
+  | fuel+1, l, h =>
+    if l = h then l else
+    let mid := (l+h+1)/2
+    if p mid then lastTrue p fuel mid h else lastTrue p fuel l (mid-1)
+
+def outward (lower : Bool) (num D : Int) (w : Word) : Bool :=
+  (shiftedUnits w).any fun z =>
+    if lower then decide (z*D ≤ num) else decide (num ≤ z*D)
+
+/-- Check the fast estimate against the inward neighbor. Otherwise
+search the entire finite order in at most 64 comparisons. The final
+coverage check still rejects values beyond the finite range. -/
+def propose (lower : Bool) (x : Ratio) : Option Word :=
+  let D := x.den*scale^6
+  let good := outward lower x.num D
+  let atKey := wordAt lower (decide (x.num < 0))
+  let fallback := fun (_ : Unit) =>
+    some (atKey (lastTrue (fun i => good (atKey i)) 64 firstKey lastKey))
+  match estimate lower x with
+  | none => fallback ()
+  | some w => if good w && GradientOptimal.excludes lower w x.num D then some w else fallback ()
 
 def covers (l u : Int) (x : Ratio) : Bool :=
   decide (0 < x.den ∧ l*scale^6*x.den ≤ x.num ∧ x.num ≤ u*scale^6*x.den)
@@ -125,5 +160,13 @@ def evaluate (e : DirectedGradient.Engine F M) (bits : F → Word) (word : Word 
     (X : Box F n) : M (Option (Coord n h k → Bounds F)) := do
   let some P ← base X | return none
   return some (← tighten e bits word m X P)
+
+/-- Direct all-or-nothing evaluation in raw binary64 words. No floating
+point pass, refinement plan or tolerance is needed. -/
+def direct {M : Type → Type} [Monad M] (m : Model n h k) (X : Box Int n) :
+    M (Option (List (Bounds Word))) := do
+  let some G ← factors m X | return none
+  return (GradientOptimal.coordinates n h k).mapM fun q =>
+    rounded id id (sweep X (G q).1 (G q).2)
 
 end GeneralizedIntervalArithmetic.GradientRational

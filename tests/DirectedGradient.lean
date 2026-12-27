@@ -1,3 +1,4 @@
+import GradientComplete
 import GradientRational
 import GradientOptimal
 import GradientWitness
@@ -425,6 +426,30 @@ open GradientOptimal (scale)
 #guard (activate (fun _ : Fin 1 => ⟨0,1⟩) (axis 0)).isNone
 #guard (activate (fun _ : Fin 1 => ⟨-1,0⟩) (axis 0)).isNone
 #guard (activate (fun _ : Fin 1 => ⟨-2,-1⟩) (axis 0)).any fun p => !p.1
+-- Force the full-order search, even when the fast estimate succeeds.
+def searched (lower : Bool) (num den : Int) : Binary64.Word :=
+  let w := wordAt lower (decide (num < 0))
+  w (lastTrue (fun i => outward lower num den (w i)) 64 firstKey lastKey)
+
+#guard searched true 1 2 == 0 && searched false 1 2 == 1
+#guard searched true (-1) 2 == 2^63+1 && searched false (-1) 2 == 2^63
+#guard searched true (-16*scale) 3 == 0xc015555555555556
+#guard searched false (-16*scale) 3 == 0xc015555555555555
+#guard searched true (scale-1) 1 == 0x3fefffffffffffff
+#guard searched false (scale+1) 1 == 0x3ff0000000000001
+#guard wordAt true false firstKey == 0xffefffffffffffff
+#guard wordAt false false firstKey == 0x7fefffffffffffff
+#guard lastTrue (fun i => i == firstKey) 64 firstKey lastKey == firstKey
+#guard lastTrue (fun _ => true) 64 firstKey lastKey == lastKey
+
+-- The direct sweep itself handles empty dimensions and rejects a kink.
+#guard (direct (M := Id) (n := 0) (h := 0) (k := 0)
+  ⟨fun _ _ => 0,fun _ => 0,fun _ _ => 0,fun _ => 0,fun _ => 0,scale⟩
+  (fun _ => ⟨0,0⟩)).any fun r => r.length == 1 &&
+    r.all fun b => b.lo == 0x3ff0000000000000 && b.hi == b.lo
+#guard (direct (M := Id) (n := 1) (h := 1) (k := 0)
+  ⟨fun _ _ => scale,fun _ => 0,fun _ _ => 0,fun _ => 0,fun _ => 0,0⟩
+  (fun _ => ⟨-scale,scale⟩)).isNone
 end Rational
 
 end GeneralizedIntervalArithmetic.DirectedGradientChecks

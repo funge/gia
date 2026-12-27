@@ -1427,8 +1427,10 @@ client.
 
 ### Checked outward rounding
 
-The pass proposes binary64 endpoints by cross-comparing the ratios,
-using the nearest-word routine and stepping outward when needed.
+The pass selects extrema by cross-comparing the ratios. It tries the
+nearest-word routine and steps outward when needed. It checks the
+proposal and its inward neighbor, falling back to the
+[finite-order search](#complete-binary64-gradient-evaluation).
 It checks the actual words after conversion back from the native type.
 For endpoints L and U in minimum-subnormal units, every listed p/q
 must satisfy
@@ -1490,3 +1492,74 @@ computed extrema and stopping decisions. It returned 1,012 enclosures
 and 236 expected unknowns. The [Lean fixture](tests/DirectedGradient.lean)
 also exercises malformed endpoint conversions, signed half-subnormals,
 both signs of curvature and zero-inclusive activation ranges.
+
+## Complete binary64 gradient evaluation
+
+[GradientRational.binary64_complete](GradientComplete.lean) proves that
+the [direct sweep](GradientRationalProgram.lean) returns the tightest
+finite binary64 interval for each parameter derivative of the
+two-hidden-layer network. It applies to finite binary64 parameters and
+target, arbitrary finite widths and a nonempty closed binary64 input
+box. The two remaining conditions are exact real statements.
+
+* Every preactivation in both hidden layers is nonzero everywhere on
+  the box, including its boundary.
+* Every gradient coefficient stays between −MAX and MAX, where MAX
+  is the largest finite binary64 value. By `fits_iff`, this includes
+  nonrepresentable extrema such as −16/3 and positive values smaller
+  than the least subnormal.
+
+`direct_iff` proves that these conditions are necessary and sufficient
+for this algorithm to return a table on valid data. `direct_optimal`
+also proves the total derivative at every real input in the box and
+matches the output list to the parameter coordinates in order. Each
+interval is contained in every other finite binary64 enclosure of that
+coefficient. Different coefficients may attain their extrema at
+different inputs.
+
+### Why the sweep succeeds
+
+1. `factors_iff` derives both sets of masks. An affine preactivation
+   whose corner extrema straddle zero must vanish on the segment
+   joining those corners. Once the first layer is resolved, the same
+   argument applies to the second layer.
+2. `sweep_attained` proves that each candidate comes from a real
+   input in the box. Combined with `sweep_cover`, this gives
+   `exact_sweep`. The least and greatest ratios are attained extrema.
+3. `rounded_complete` proves that rounding each extremum outward
+   succeeds and gives the least enclosing pair. Exact integer checks
+   establish that the proposed endpoint covers the extremum and the
+   next word inward excludes it. If that fast path fails, bisection
+   finds the last covering key in at most 64 steps, reversing the
+   finite order for upper bounds. Both zeros share a key. The final
+   coverage check accepts the resulting pair whenever the range fits.
+
+### Direct and adaptive clients
+
+`--box-complete` takes the same input as `--two-hidden`, with no depth
+or tolerance fields. It returns `COMPLETE_BOX` followed by all endpoint
+pairs or `none`, then the environment and flag checks. It needs no
+subdivision or separate stopping masks. The Lean proof covers the
+integer algorithm on raw words. The native parser, bit conversions
+and compiled execution are tested separately. The qualification
+client limits each width to 64.
+
+The adaptive `--box-rational` client starts with a directed forward
+and backward evaluation. That prerequisite can fail even when every
+gradient fits. In a [regression](hardware/check_complete.py), x ranges
+over [2, 3] and the first activation is MAX times x. The second layer
+has weight zero and bias one. With readout weight one, output bias
+zero and target 3/4, the residual is 1/4. The first activation overflows
+binary64 everywhere, yet the second weight derivative ranges from
+MAX/2 to 3 MAX/4. The direct client returns the whole table.
+
+Across four caller rounding modes the direct client returned 608
+optimal tables and 44 expected unknowns in 652 requests. The tests
+compare endpoint words against independent rational edge enumeration
+and include both signs of MAX and values one minimum subnormal beyond.
+On the eight dense networks the direct and adaptive rational clients
+agreed numerically on all 184 pairs. Raw zero signs can differ. The
+direct batch took 49 ms versus 457 ms for the adaptive client at zero
+tolerance and depth cap four. These are arm64 medians of five batches
+after warm-up, alternating order with other checks running, including
+process startup in caller mode zero.

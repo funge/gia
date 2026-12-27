@@ -621,8 +621,7 @@ def check(exe, guided, interior=False, affine=False, joint=False, quadratic=Fals
     return costs, excess
 
 
-def check_roots(exe):
-    """Compare native clients with continuous extrema at depth zero."""
+def root_cases():
     rng = random.Random(20261226)
     data = []
     for i in range(96):
@@ -646,6 +645,13 @@ def check_roots(exe):
     # The last ratio 1 / 2^-1074 overflows after two successful pivots.
     data.append(net([(1, 2)]*3, [(1, 1, 2**-1074), (3, 2, 1)], [0, 0],
                     [(1, 0), (0, 1)], [0, 0], [0, 1], 0, 17))
+    return data
+
+
+def check_roots(exe):
+    """Compare native clients with continuous extrema at depth zero."""
+    data = root_cases()
+
     def run(mode, tol=0):
         lines = [request_line(d, i%4, 0, word(tol)) for i, d in enumerate(data)]
         res = subprocess.run([exe, "--box-"+mode], input="\n".join(lines)+"\n",
