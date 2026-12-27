@@ -278,7 +278,7 @@ def joint_bounds(data, base, quadratic=False, low_rank=False):
 
 
 def reference(data, guided, interior=False, affine=False, joint=False, quadratic=False, low_rank=False,
-              witness=False, optimal=False):
+              witness=False, optimal=False, rational=False):
     hint = guidance(data) if guided else None
     x, *params = data
 
@@ -288,7 +288,15 @@ def reference(data, guided, interior=False, affine=False, joint=False, quadratic
         base = oracle(node)
         if affine and base:
             base = affine_bounds(node, hint, base)
-        return joint_bounds(node, base, quadratic, low_rank) if joint and base else base
+        if joint and base:
+            base = joint_bounds(node, base, quadratic, low_rank)
+        if rational and base:
+            # Independently enumerate the edges and round only the extrema.
+            # Keep the original words on a numerical singleton.
+            return [(l, u) if decode(l) == decode(u) else
+                    (select(l, rounded_pair(a)[0], False), select(u, rounded_pair(b)[1], True))
+                    for (l, u), (a, b) in zip(base, continuous(node), strict=True)]
+        return base
 
     @lru_cache(None)
     def assess(box):
@@ -644,7 +652,7 @@ def check_roots(exe):
                              text=True, capture_output=True, check=True, timeout=120)
         for line in res.stdout.splitlines():
             tag, pairs, env, status, _, flags, *optimal = line.split()
-            assert len(optimal) == int(mode == "optimal")
+            assert len(optimal) == int(mode in ("optimal", "rational"))
             assert tag == mode.upper().replace("-", "_")+"_BOX" and env == "restored"
             assert status in ("clean", "denormal") and pairs != "none"
             yield [tuple(map(int, p.split(":"))) for p in pairs.split(",")], flags, *optimal
@@ -652,8 +660,8 @@ def check_roots(exe):
     total = narrower = old = new = verified = 0
     counts = {0: [0, 0], 2**-12: [0, 0]}
     runs = [run("quadratic"), run("low-rank"), run("witness"),
-            run("low-rank", 2**-12), run("witness", 2**-12), run("optimal")]
-    for d, (before, _), base, samples, relaxed, extra, result in zip(data, *runs, strict=True):
+            run("low-rank", 2**-12), run("witness", 2**-12), run("optimal"), run("rational")]
+    for d, (before, _), base, samples, relaxed, extra, result, exact_box in zip(data, *runs, strict=True):
         assert result[:2] == samples
         after, _ = base
         truth = continuous(d)
@@ -670,9 +678,11 @@ def check_roots(exe):
         if d is data[-1]:
             assert before[-5] == after[-5]
         ref = reference(d, True, True, True, True, True, True)(0, 0)
-        for t, a, b, (pair, _), bit in zip(truth, before, after, ref, result[2], strict=True):
+        for t, a, b, (pair, _), bit, out, flag in zip(
+                truth, before, after, ref, result[2], exact_box[0], exact_box[2], strict=True):
             assert b == pair and inside(t, decoded(b)) and inside(decoded(b), decoded(a))
             best = decoded((rounded_pair(t[0])[0], rounded_pair(t[1])[1]))
+            assert decoded(out) == best and flag == "1", (t, decoded(out), best, flag)
             assert bit in "01" and (bit == "0" or decoded(b) == best)
             if d is data[-1]:
                 continue
@@ -688,6 +698,7 @@ def check_roots(exe):
     assert new > old
     # Coverage regression for this fixed seed. The search is only proved sound.
     assert verified == new
+    print(f"PASS rational roots: {total-new} contractions, {total}/{total} optimal")
     print(f"PASS optimal roots: {verified}/{new} tightest pairs certified out of {total}")
     print(f"PASS support sweep: {narrower}/{total} narrower, tightest binary64 pairs "
           f"{old} -> {new}, overflow fallback preserved")
