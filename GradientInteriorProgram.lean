@@ -75,6 +75,14 @@ private def forms (S : Int) (m : Model n h k) (x : Vector Form n) :
     | .output l => z[l]
     | _ => ⟨0,0⟩)
 
+/-- Reuse the fixed-point pass with a common lower corner and a single
+varying input. The changes are coefficients in normalized box coordinates. -/
+def onAxis (S : Int) (m : Model n h k) (units : F → Int) (X : Box F n) (i : Fin n) :
+    Form × (Coord n h k → Form) :=
+  forms S m (Vector.ofFn fun r =>
+    let l := units (X r).lo
+    ⟨l,if i = r then units (X r).hi - l else 0⟩)
+
 /-- A useful vertex can close the one remaining gap. The threshold has
 the same scale as the product. For C + Bt + At² the stationary value
 is C + Bt/2. Compare by cross multiplication before rounding the input. -/
@@ -130,7 +138,7 @@ private def onEdge (S : Int) (m : Model n h k) (units : F → Int)
     let some (num,den) := vertex a (f q) lower (t * S^6) | continue
     let some raw := nearestWord (l*den + w*num) den | continue
     let v := word raw
-    if l < units v && units v < l+w then return some ⟨side,axis,v⟩
+    if l < units v && units v < l+w then return some (.edge side axis v)
   return none
 
 /-- Try at most one point per edge incident to the two signed corners

@@ -1,3 +1,4 @@
+import GradientWitness
 import GradientLowRank
 import GradientQuadratic
 import GradientJoint
@@ -2297,6 +2298,11 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.CertifiedGradient.enclose_sound
 #audit_axioms GeneralizedIntervalArithmetic.CertifiedGradient.remaining
 #audit_axioms GeneralizedIntervalArithmetic.CertifiedGradient.nested
+#audit_axioms GeneralizedIntervalArithmetic.GradientZonotope.support_segment
+#audit_axioms GeneralizedIntervalArithmetic.GradientZonotope.boundary_segment
+#audit_axioms GeneralizedIntervalArithmetic.GradientWitness.improve_line
+#audit_axioms GeneralizedIntervalArithmetic.GradientWitness.recover
+#audit_axioms GeneralizedIntervalArithmetic.GradientWitness.attains
 #audit_axioms GeneralizedIntervalArithmetic.GradientZonotope.support
 #audit_axioms GeneralizedIntervalArithmetic.GradientZonotope.boundary
 #audit_axioms GeneralizedIntervalArithmetic.GradientLowRank.enclose_sound
@@ -2319,7 +2325,7 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.predict_difference
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.residual_extrema
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.assess_sound
-#audit_axioms GeneralizedIntervalArithmetic.GradientBox.edgePoint_sound
+#audit_axioms GeneralizedIntervalArithmetic.GradientBox.trialPoint_sound
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.probe_bounds
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.probe_sound
 #audit_axioms GeneralizedIntervalArithmetic.GradientBox.sampling_nested

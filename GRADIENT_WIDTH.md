@@ -1167,3 +1167,110 @@ ran 2,700 requests per client. The quadratic and low-rank clients
 each returned 2,376 enclosures and 324 expected unknowns. Fully
 certified requests rose from 1,768 to 1,836 across repeated depths
 and tolerances.
+
+## Extremum witnesses from the zonotope
+
+`--box-witness` uses the same input as `--box-low-rank` and returns
+`WITNESS_BOX`. The outer evaluator, strict activation checks and
+subdivision rule stay the same. The new sampler uses the supporting
+faces to find inputs that can close gaps in the stopping test.
+
+For example, set s = x + y + z on [1, 2]³. The product (3s − 27)s
+is smallest at s = 9/2. From the all-low corner a single coordinate
+can take s only as far as 4. From the all-high corner it can take s
+down to 5. Moving all three together reaches (3/2, 3/2, 3/2). The
+directed evaluation there supplies the missing minimum −243/4.
+All eight coefficients in this fixture certify at zero tolerance
+at the root, up from four.
+
+### Reconstructing the input
+
+For a support slope r and a choice of upper or lower face, maximize
+the corresponding signed functional ±(A − rB). Fix coordinates with
+nonzero signed coefficients at their maximizing endpoints. For each
+tie, choose its endpoint first to minimize B, then to maximize B.
+This gives two input corners L and H. Interpolating them with one
+shared parameter t covers the support segment in the (B,A) plane,
+even when several parallel generators contribute.
+
+[GradientZonotope.boundary_segment](GradientZonotope.lean) constructs
+such a segment through the desired B value on either boundary.
+On that segment, write the product as (a + tu)(b + tv). To find
+both extrema it suffices to test the endpoints and, when uv is
+nonzero, any strictly interior stationary parameter
+
+    t = −(av + bu) / (2uv).
+
+[GradientWitness.attains](GradientWitness.lean) proves that for
+arbitrary real affine factors on an ordered finite box the candidate
+inputs include a global minimum and a global maximum. It handles
+negative B, flat products, collapsed coordinates and constant B.
+When B is constant the two signed corners of A suffice.
+
+### Binary64 evidence
+
+The [selector](GradientWitnessProgram.lean) propagates integer affine
+changes from the same lower corner in each input direction. It compares
+support slopes by cross multiplication and tracks rational parameters
+and product values until it selects an input. It considers both gaps
+of each unresolved product independently. A candidate must reach the
+requested threshold in the integer model to trigger a trial. The
+selector keeps at most one new input per gap and removes duplicates,
+including previous corners and edge trials.
+
+The real theorem precedes conversion to binary64. Rounding each input
+coordinate can move the point away from an extremum. The candidate
+score never enters the certificate. [GradientBox.trialPoint_sound](GradientBox.lean)
+justifies testing general samples for finiteness and membership in
+every closed input interval. The older edge proposals retain their
+strict interior check. Rejected samples and failed directed evaluations
+add no evidence. A successful probe can improve the inner witnesses
+for every coefficient. `probe_bounds` proves the outer bounds at that
+node stay unchanged. An earlier stop can still change the final box
+returned at a given depth cap.
+
+### Measurements against the low-rank client
+
+For the same eight dense networks, all 184 coefficients certify at
+the root at tolerance 1/4096. The counts below include directed
+interval operations for point evaluations and stopping checks. They
+exclude integer work for selecting the inputs.
+
+| Depth cap | Tolerance | Certified out of 184, previous → witnesses | Directed operations, previous → witnesses |
+| ---: | ---: | ---: | ---: |
+| 0 | 1/4096 | 130 → 184 | 46,246 → 47,794 |
+| 4 | 1/4096 | 138 → 184 | 1,346,478 → 48,162 |
+| 4 | 2⁻²⁴ | 131 → 184 | 1,346,885 → 48,234 |
+| 4 | 1/4 | 184 → 184 | 46,506 → 46,506 |
+| 4 | 0 | 0 → 0 | 1,355,528 → 1,355,528 |
+
+At tolerance 1/4096 the additional samples increase the root operation
+count by 3.3% and avoid 96.4% of the work at cap four. At zero
+tolerance even a perfectly placed sample cannot certify an inexact
+outer endpoint. On (x + y)(3x + 2y − 17) the true minimum −361/12
+at (7/6, 2) remains uncertified at zero tolerance.
+
+The integer search has a cost even when no new trial is evaluated.
+In a local arm64 timing run at cap four, processing the eight networks
+at tolerance 1/4096 took about 1.25 s with the low-rank client and
+63 ms with witnesses. At zero tolerance the times were 1.13 s and
+2.55 s, respectively. These are medians of five timed batches after
+one warm-up, alternating client order, with other checks running.
+Each batch included process startup and used caller mode zero.
+The 1/4096 batches repeated the eight networks twice and the times
+are divided by two. The zero-tolerance batches used one repetition.
+
+The [native checks](hardware/check_box.py) compare raw endpoints and
+certification flags with a [rational witness calculation](hardware/check_witness.py).
+The latter recovers the second factor by differencing gradients at
+two output biases and fits each segment quadratic through three values.
+The continuous extrema for these small cases come from an independent
+enumeration of the original box edges.
+
+On the additional 96 seeded boxes with two to five inputs, all 1,728
+root enclosures were identical between the two clients. At tolerance
+1/4096, certifications rose from 1,180 to 1,728. At zero tolerance
+they rose from 975 to 1,267. Across 2,980 requests per client on arm64
+in four caller rounding modes, both clients returned 2,656 enclosures
+and 324 expected unknowns. Fully certified requests rose from 1,896
+to 2,216 across the tested tolerances and depth caps.

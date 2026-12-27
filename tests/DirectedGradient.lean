@@ -1,3 +1,4 @@
+import GradientWitness
 import GradientLowRank
 import GradientQuadratic
 import GradientJoint
@@ -215,7 +216,7 @@ noncomputable def trialResult (v : ℚ) (valid fail : Bool) : Option (ℚ × ℚ
   let run := fun (X : GradientBox.Box ℚ 1) =>
     if fail && (X 0).lo == v && (X 0).hi == v then none else eval X
   let some G := GradientBox.visit engine (fun _ => valid)
-      (fun _ _ => [⟨fun _ => false,0,v⟩]) (GradientBox.standard 1) run (fun _ => ⟨1,2⟩)
+      (fun _ _ => [.edge (fun _ => false) 0 v]) (GradientBox.standard 1) run (fun _ => ⟨1,2⟩)
     | return none
   let cell := G (.weight₁ 0 0)
   return some (cell.box.lo,cell.box.hi,GradientBox.certified engine (7/4) cell)
@@ -338,6 +339,35 @@ noncomputable def guardedSweep (v : Bounds ℚ) : Option (ℚ × ℚ) := Id.run 
 
 theorem rank_guard :
     guardedSweep ⟨0,1⟩ = none ∧ guardedSweep ⟨0,0⟩ = some (-1/4,2) := by
+  decide +kernel
+
+-- Both support endpoints can move on several axes at once. Inspect
+-- the selected coordinates before binary64 rounding.
+def found {n : Nat} (a b : GradientWitness.Factor n) (lower : Bool) (target : Int)
+    (expected : Vector ℚ n) (value : ℚ) : Bool := Id.run do
+  let some p := GradientWitness.best a b lower target | return false
+  let t := (p.num : ℚ) / p.den
+  return decide (0 < p.den ∧ 0 < p.valueDen ∧ (p.valueNum : ℚ) / p.valueDen = value) &&
+    (List.finRange n).all fun i =>
+      let l : ℚ := if p.path.left[i] then 1 else 0
+      let r : ℚ := if p.path.right[i] then 1 else 0
+      expected[i] == l+t*(r-l)
+
+-- Normalized coordinates. The first case is (x+y)(3x+2y−17)
+-- on [1,2]². Negating B reverses the extremum and the pivot signs.
+#guard found ⟨-12,#v[3,2]⟩ ⟨2,#v[1,1]⟩ true (-30) #v[1/6,1] (-361/12)
+#guard found ⟨-12,#v[3,2]⟩ ⟨-2,#v[-1,-1]⟩ false 30 #v[1/6,1] (361/12)
+#guard found ⟨-18,#v[3,3,3]⟩ ⟨3,#v[1,1,1]⟩ true (-60) #v[1/2,1/2,1/2] (-243/4)
+#guard found ⟨1,#v[2,-1]⟩ ⟨-2,#v[0,0]⟩ true (-6) #v[1,0] (-6)
+#guard (GradientWitness.best ⟨-12,#v[3,2]⟩ ⟨2,#v[1,1]⟩ true (-31)).isNone
+
+noncomputable def checked (x y : ℚ) (valid : Bool) : Bool :=
+  GradientBox.accepted engine (fun v => valid || v != y) (fun _ : Fin 2 => ⟨1,2⟩)
+    (.sample fun i => if i = 0 then x else y)
+
+theorem sample_guard :
+    checked 1 2 true = true ∧ checked (3/2) (3/2) true = true ∧
+    checked 0 2 true = false ∧ checked 1 3 true = false ∧ checked 1 2 false = false := by
   decide +kernel
 
 end GeneralizedIntervalArithmetic.DirectedGradientChecks

@@ -8,6 +8,7 @@ import sys
 
 import check_low_rank
 import check_quadratic
+import check_witness
 from check_adaptive import decoded
 from check_dot import add, rounded_pair
 from check_refinement import Unknown, chord, decode, factors, hull, midpoint, mul, point, require, select, sub, word
@@ -276,7 +277,8 @@ def joint_bounds(data, base, quadratic=False, low_rank=False):
     return result
 
 
-def reference(data, guided, interior=False, affine=False, joint=False, quadratic=False, low_rank=False):
+def reference(data, guided, interior=False, affine=False, joint=False, quadratic=False, low_rank=False,
+              witness=False):
     hint = guidance(data) if guided else None
     x, *params = data
 
@@ -316,6 +318,8 @@ def reference(data, guided, interior=False, affine=False, joint=False, quadratic
         if interior and parent:
             points = list(interior_points(data, box, hint, parent, eps))
             assert len(points) <= 2
+            if witness:
+                points.extend(check_witness.points(data, box, parent, eps))
             for p in points:
                 sample = run(p)
                 if sample is not None:
@@ -353,6 +357,7 @@ def reference(data, guided, interior=False, affine=False, joint=False, quadratic
 
 def fixtures():
     square = [(1, 2)]*2
+    yield "tied", net([(1, 2)]*3, [(1, 1, 1)], [0], [(1,)], [0], [3], 0, 27)
     # Output weight 0 has gradient sum(x) * (w·x - t).
     for name, w, t in [("rank2", (3, 2), 17), ("parallel", (3, 3), 18),
                        ("rank3", (2, 3, 4), 27), ("reverse", (-3, -2), -17)]:
@@ -422,12 +427,15 @@ def request_line(data, mode, cap, tol):
     return " ".join(map(str, words))
 
 
-def check(exe, guided, interior=False, affine=False, joint=False, quadratic=False, low_rank=False):
+def check(exe, guided, interior=False, affine=False, joint=False, quadratic=False, low_rank=False,
+          witness=False):
     lines, requests, expected, truth = [], [], {}, {}
     for name, data in fixtures():
-        ref = reference(data, guided, interior, affine, joint, quadratic, low_rank)
+        ref = reference(data, guided, interior, affine, joint, quadratic, low_rank, witness)
         x = data[0]
         tolerances = [0, 0.25, 32] if len(x) >= 2 else [0]
+        if low_rank and (name.startswith("seed") or name in ("rank2", "rank3", "reverse")):
+            tolerances.append(2**-12)
         if name == 'square':
             tolerances.extend([-1, float('nan'), float('inf')])
         if name in ("edge", "maximum"):
@@ -458,6 +466,8 @@ def check(exe, guided, interior=False, affine=False, joint=False, quadratic=Fals
         arg, label = "--box-quadratic", "QUADRATIC_BOX"
     if low_rank:
         arg, label = "--box-low-rank", "LOW_RANK_BOX"
+    if witness:
+        arg, label = "--box-witness", "WITNESS_BOX"
     result = subprocess.run([exe, arg], input="\n".join(lines)+"\n",
                             text=True, capture_output=True, check=True, timeout=120)
     successes = complete = 0
@@ -487,6 +497,8 @@ def check(exe, guided, interior=False, affine=False, joint=False, quadratic=Fals
     assert truth["square"][-1] == (-1, 1) and expected["square", 0, 0][-1][1]
     assert truth["square"][0] == (-1, 2) and truth["edge"][0] == (Q(-25, 16), 1)
     if low_rank:
+        assert truth["tied"][-2] == (Q(-243, 4), -54)
+        assert expected["tied", 0, 0][-2][1] == witness
         for name, (lo, hi) in {"rank2": (Q(-361, 12), -24), "parallel": (-27, -24),
                                "rank3": (Q(-196, 3), -54), "reverse": (24, Q(361, 12))}.items():
             assert truth[name][-5] == (lo, hi)
@@ -560,6 +572,13 @@ def check(exe, guided, interior=False, affine=False, joint=False, quadratic=Fals
             print(f"{name} cap 4, tolerance {tol}: {sum(ok for _, ok in rows)}/{len(rows)} "
                   f"certified, {costs[key]} interval ops, max endpoint gap {float(max(gaps)):.9g}")
 
+    if low_rank:
+        for cap in (0, 4):
+            keys = [(f"seed{i}", word(2**-12), cap) for i in range(8)]
+            count = sum(ok for key in keys for _, ok in expected[key])
+            assert count == (184 if witness else (130 if not cap else 138))
+            print(f"{label} dense cap {cap}, tolerance 1/4096: {count}/184 certified, "
+                  f"{sum(costs[k] for k in keys)} interval ops")
     for tol in (0, 0.25, 32):
         keys = [(f"seed{i}", word(tol), 4) for i in range(8)]
         rows = [row for key in keys for row in expected[key]]
@@ -607,23 +626,37 @@ def check_roots(exe):
     # The last ratio 1 / 2^-1074 overflows after two successful pivots.
     data.append(net([(1, 2)]*3, [(1, 1, 2**-1074), (3, 2, 1)], [0, 0],
                     [(1, 0), (0, 1)], [0, 0], [0, 1], 0, 17))
-    lines = [request_line(d, i%4, 0, 0) for i, d in enumerate(data)]
-
-    def run(mode):
+    def run(mode, tol=0):
+        lines = [request_line(d, i%4, 0, word(tol)) for i, d in enumerate(data)]
         res = subprocess.run([exe, "--box-"+mode], input="\n".join(lines)+"\n",
                              text=True, capture_output=True, check=True, timeout=120)
         for line in res.stdout.splitlines():
-            tag, pairs, env, status, _, _ = line.split()
+            tag, pairs, env, status, _, flags = line.split()
             assert tag == mode.upper().replace("-", "_")+"_BOX" and env == "restored"
             assert status in ("clean", "denormal") and pairs != "none"
-            yield [tuple(map(int, p.split(":"))) for p in pairs.split(",")]
+            yield [tuple(map(int, p.split(":"))) for p in pairs.split(",")], flags
 
     total = narrower = old = new = 0
-    for d, before, after in zip(data, run("quadratic"), run("low-rank"), strict=True):
+    counts = {0: [0, 0], 2**-12: [0, 0]}
+    runs = [run("quadratic"), run("low-rank"), run("witness"),
+            run("low-rank", 2**-12), run("witness", 2**-12)]
+    for d, (before, _), base, samples, relaxed, extra in zip(data, *runs, strict=True):
+        after, _ = base
+        truth = continuous(d)
+        for eps, previous, proposed in [(0, base, samples), (2**-12, relaxed, extra)]:
+            assert previous[0] == proposed[0] == after
+            for f, g, t, pair in zip(previous[1], proposed[1], truth, after, strict=True):
+                assert f <= g and g in "01"
+                if g == "1":
+                    l, r = decoded(pair)
+                    assert max(t[0]-l, r-t[1]) <= eps
+                if d is not data[-1]:
+                    counts[eps][0] += f == "1"
+                    counts[eps][1] += g == "1"
         if d is data[-1]:
             assert before[-5] == after[-5]
         ref = reference(d, True, True, True, True, True, True)(0, 0)
-        for t, a, b, (pair, _) in zip(continuous(d), before, after, ref, strict=True):
+        for t, a, b, (pair, _) in zip(truth, before, after, ref, strict=True):
             assert b == pair and inside(t, decoded(b)) and inside(decoded(b), decoded(a))
             if d is data[-1]:
                 continue
@@ -632,6 +665,10 @@ def check_roots(exe):
             narrower += decoded(b) != decoded(a)
             old += decoded(a) == best
             new += decoded(b) == best
+    assert counts[0][0] < counts[0][1] < total
+    assert counts[2**-12][0] < counts[2**-12][1] == total
+    for eps, (a, b) in counts.items():
+        print(f"PASS witness roots: tolerance {eps}, {a} -> {b} of {total} certified")
     assert new > old
     print(f"PASS support sweep: {narrower}/{total} narrower, tightest binary64 pairs "
           f"{old} -> {new}, overflow fallback preserved")
@@ -662,7 +699,11 @@ if __name__ == "__main__":
     quadratic, quad_excess = check(sys.argv[1], True, True, True, True, True)
     assert quadratic["third", 0, 4] < joint["third", 0, 4]
     assert quadratic["pinned", 0, 4] < joint["pinned", 0, 4]
-    _, rank_excess = check(sys.argv[1], True, True, True, True, True, True)
+    rank, rank_excess = check(sys.argv[1], True, True, True, True, True, True)
+    witness, same = check(sys.argv[1], True, True, True, True, True, True, True)
+    assert same[0, 0.25] == rank_excess[0, 0.25]
+    keys = [(f"seed{i}", word(2**-12), 4) for i in range(8)]
+    assert sum(witness[k] for k in keys) < sum(rank[k] for k in keys)
     compare("affine vs interior", old, new)
     compare("joint vs affine", new, joint_excess)
     compare("quadratic vs joint", joint_excess, quad_excess)

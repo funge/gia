@@ -1,3 +1,4 @@
+import GradientWitnessProgram
 import GradientLowRankProgram
 import GradientQuadraticProgram
 import GradientJointProgram
@@ -1019,11 +1020,12 @@ private def boxPlan {n h k : Nat} (ops : DirectedGradient.Engine Float IO) (tol 
 
 inductive Request where
   | forward | backprop | batchSum | batchMean | twoHidden | refine | uniformCount | adaptive | certify
-  | box | guidedBox | interiorBox | affineBox | jointBox | quadraticBox | lowRankBox
+  | box | guidedBox | interiorBox | affineBox | jointBox | quadraticBox | lowRankBox | witnessBox
   deriving BEq
 
 private def Request.interior (r : Request) : Bool :=
-  r == .interiorBox || r == .affineBox || r == .jointBox || r == .quadraticBox || r == .lowRankBox
+  r == .interiorBox || r == .affineBox || r == .jointBox || r == .quadraticBox ||
+    r == .lowRankBox || r == .witnessBox
 
 private def Request.guided (r : Request) : Bool := r == .guidedBox || r.interior
 
@@ -1044,7 +1046,7 @@ private def boxGradient {n h k : Nat} (request : Request) (depth : Nat) (counter
     counter.modify (· + 1)
     divide a b
   let eval := match request, hint with
-    | .lowRankBox, some f =>
+    | .lowRankBox, some f | .witnessBox, some f =>
       GradientLowRank.evaluate ops div (GradientInterior.axis? units f) W b U d v c t
     | .quadraticBox, some f =>
       GradientQuadratic.evaluate ops div (GradientInterior.axis? units f) W b U d v c t
@@ -1060,7 +1062,9 @@ private def boxGradient {n h k : Nat} (request : Request) (depth : Nat) (counter
       let model : GradientInterior.Model n h k :=
         ⟨fun j i => units (W j i),fun j => units (b j),
          fun l j => units (U l j),fun l => units (d l),fun l => units (v l),units c - units t⟩
-      GradientInterior.suggest model units (fun raw => Float.ofBits (UInt64.ofNat raw)) f tol
+      let word := fun raw => Float.ofBits (UInt64.ofNat raw)
+      if request == .witnessBox then GradientWitness.suggest model units word f tol
+      else GradientInterior.suggest model units word f tol
     | _,_ => fun _ _ => []
   let some G ← GradientBox.walkSampling ops Float.isFinite suggest sides eval
       (boxPlan ops tol hint) depth X | return none
@@ -1203,6 +1207,7 @@ def serve (request : Request) : IO Unit := do
       | .certify => "CERTIFY"
       | .box => "BOX"
       | .guidedBox => "GUIDED_BOX"
+      | .witnessBox => "WITNESS_BOX"
       | .lowRankBox => "LOW_RANK_BOX"
       | .quadraticBox => "QUADRATIC_BOX"
       | .jointBox => "JOINT_BOX"
@@ -1224,6 +1229,7 @@ def main (args : List String) : IO Unit := do
   if args == ["--dot"] then DotNative.serve
   else if args == ["--relu"] then ReluNative.serve .forward
   else if args == ["--backprop"] then ReluNative.serve .backprop
+  else if args == ["--box-witness"] then ReluNative.serve .witnessBox
   else if args == ["--box-low-rank"] then ReluNative.serve .lowRankBox
   else if args == ["--box-quadratic"] then ReluNative.serve .quadraticBox
   else if args == ["--box-joint"] then ReluNative.serve .jointBox

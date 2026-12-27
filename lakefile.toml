@@ -750,3 +750,9 @@ name = "GradientLowRankProgram"
 
 [[lean_lib]]
 name = "GradientLowRank"
+
+[[lean_lib]]
+name = "GradientWitnessProgram"
+
+[[lean_lib]]
+name = "GradientWitness"

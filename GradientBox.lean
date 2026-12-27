@@ -266,27 +266,41 @@ def FiniteSound (decode : F → Option ℝ) (finite : F → Bool) : Prop :=
 
 variable {finite : F → Bool} {suggest : Suggest F Q n}
 
-theorem edgePoint_sound (s : Valid decode e) (sf : FiniteSound decode finite)
-    (hx : (domain decode X).Nonempty) {p : Trial F n} (hp : interior e finite X p = true) :
-    ∃ z ∈ domain decode X, z ∈ domain decode (edgePoint X p) := by
-  simp only [interior, Bool.and_eq_true] at hp
-  obtain ⟨v,hv⟩ := sf p.value hp.1.1
-  obtain ⟨x,hx,hy⟩ := corner hx p.side
-  obtain ⟨l,u,hl,hu,_⟩ := hx p.axis
-  have h₁ := (s.lt _ _ _ _ hl hv).mp hp.1.2
-  have h₂ := (s.lt _ _ _ _ hv hu).mp hp.2
-  refine ⟨Function.update x p.axis v,?_,?_⟩
-  · intro i
-    by_cases hi : i = p.axis
-    · subst i
-      rw [Function.update_self]
-      exact ⟨_,_,hl,hu,h₁.le,h₂.le⟩
-    · simpa [Function.update_of_ne hi] using hx i
-  · intro i
-    by_cases hi : i = p.axis
-    · subst i
-      simpa [edgePoint] using singleton hv
-    · simpa [edgePoint,hi] using hy i
+theorem trialPoint_sound (s : Valid decode e) (sf : FiniteSound decode finite)
+    (hx : (domain decode X).Nonempty) {p : Trial F n} (hp : accepted e finite X p = true) :
+    ∃ z ∈ domain decode X, z ∈ domain decode (trialPoint X p) := by
+  cases p with
+  | sample values =>
+    obtain ⟨x,hx⟩ := hx
+    have ex (i : Fin n) : ∃ t, Contains decode (X i) t ∧ Contains decode (point (values i)) t := by
+      have h := List.all_eq_true.mp hp i (List.mem_finRange i)
+      simp only [Bool.and_eq_true,Bool.not_eq_true'] at h
+      obtain ⟨t,ht⟩ := sf _ h.1.1
+      obtain ⟨l,u,hl,hu,_⟩ := hx i
+      exact ⟨_,⟨_,_,hl,hu,le_of_not_gt fun he => by
+        simp [(s.lt _ _ _ _ ht hl).mpr he] at h, le_of_not_gt fun he => by
+        simp [(s.lt _ _ _ _ hu ht).mpr he] at h⟩,singleton ht⟩
+    choose z hz hz' using ex
+    exact ⟨z,hz,hz'⟩
+  | edge side axis value =>
+    simp only [accepted, Bool.and_eq_true] at hp
+    obtain ⟨v,hv⟩ := sf value hp.1.1
+    obtain ⟨x,hx,hy⟩ := corner hx side
+    obtain ⟨l,u,hl,hu,_⟩ := hx axis
+    have h₁ := (s.lt _ _ _ _ hl hv).mp hp.1.2
+    have h₂ := (s.lt _ _ _ _ hv hu).mp hp.2
+    refine ⟨Function.update x axis v,?_,?_⟩
+    · intro i
+      by_cases hi : i = axis
+      · subst i
+        rw [Function.update_self]
+        exact ⟨_,_,hl,hu,h₁.le,h₂.le⟩
+      · simpa [Function.update_of_ne hi] using hx i
+    · intro i
+      by_cases hi : i = axis
+      · subst i
+        simpa [trialPoint] using singleton hv
+      · simpa [trialPoint,hi] using hy i
 
 theorem probe_bounds (finite : F → Bool) (ps : List (Trial F n)) (G : Table F Q) (q : Q) :
     (probe e finite eval X ps G q).box = (G q).box := by
@@ -309,10 +323,10 @@ theorem probe_sound (s : Valid decode e) (sf : FiniteSound decode finite)
       apply ih
       refine ⟨hG.valid,hG.bounds,?_⟩
       intro q l u h
-      cases he : eval (edgePoint X p) with
+      cases he : eval (trialPoint X p) with
       | none => exact hG.evidence q l u h
       | some R =>
-        obtain ⟨z,hz,hz'⟩ := edgePoint_sound s sf hx hp
+        obtain ⟨z,hz,hz'⟩ := trialPoint_sound s sf hx hp
         exact pool_sound s (hG.evidence q l u h)
           (evidence_of_mem ((se _ R he z hz').2 q) (h z hz))
     · exact ih hG
