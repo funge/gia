@@ -21,11 +21,13 @@ def samples():
                                  sign * 2**-1074, 0)
 
 
-def check(exe):
+def check(exe, rational=False):
+    client = "rational" if rational else "optimal"
     requests, expected = [], {}
     for name, data in samples():
         ref = reference(data, guided=True, interior=True, affine=True, joint=True,
-                        quadratic=True, low_rank=True, witness=True, optimal=True)
+                        quadratic=True, low_rank=True, witness=True, optimal=True,
+                        rational=rational)
         tolerances = [0, 2**-12]
         if name == "mixed":
             tolerances.append(2**-56)
@@ -42,13 +44,13 @@ def check(exe):
         return subprocess.run([exe, "--box-"+arg], input="\n".join(lines)+"\n", text=True,
                               capture_output=True, check=True, timeout=120).stdout.splitlines()
 
-    rows = run("optimal", [line for _, _, line in requests])
+    rows = run(client, [line for _, _, line in requests])
     costs = {}
     successes = 0
     for (key, mode, _), row in zip(requests, rows, strict=True):
         name, tol, cap = key
         tag, out, env, status, count, acc, tight = row.split()
-        assert tag == "OPTIMAL_BOX" and env == "restored" and status in ("clean", "denormal")
+        assert tag == client.upper()+"_BOX" and env == "restored" and status in ("clean", "denormal")
         assert costs.setdefault(key, int(count)) == int(count)
         prev = expected.get((name, tol, cap-1))
         if out == "none":
@@ -66,20 +68,24 @@ def check(exe):
                 assert l <= a <= b <= u
         if not tol and (name == "third" or name.startswith("half")):
             assert "0" in acc and "0" not in tight
+        if rational:
+            assert "0" not in tight, (key, tight)
+            continue
         if not tol and name == "first_tiny":
             assert "1" in tight and "0" in tight
         if name == "mixed" and tol == word(2**-56):
             assert (acc, tight) == ("101010", "111101")
     # Only two extra directed subtractions at the root are needed for
     # the mixed stop, even though both separate masks have missing bits.
-    assert costs["mixed", word(2**-56), 4] == costs["mixed", word(2**-56), 0] + 2
+    assert costs["mixed", word(2**-56), 4] == costs["mixed", word(2**-56), 0] + (0 if rational else 2)
     for name in ("third", "rank2", "rank3"):
         line = next(line for key, mode, line in requests if key == (name, 0, 4) and not mode)
         baseline = int(run("witness", [line])[0].split()[4])
         assert costs[name, 0, 0] == costs[name, 0, 4] < baseline
-    print(f"PASS {len(rows)} optimal box calls, {successes} enclosures, "
+    print(f"PASS {len(rows)} {client} box calls, {successes} enclosures, "
           f"{len(rows)-successes} unknowns across four rounding modes")
 
 
 if __name__ == "__main__":
     check(sys.argv[1])
+    check(sys.argv[1], rational=True)

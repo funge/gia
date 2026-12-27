@@ -762,3 +762,9 @@ name = "GradientOptimalProgram"
 
 [[lean_lib]]
 name = "GradientOptimal"
+
+[[lean_lib]]
+name = "GradientRationalProgram"
+
+[[lean_lib]]
+name = "GradientRational"

@@ -205,6 +205,9 @@ The [optimal stopping client](GRADIENT_WIDTH.md#optimal-binary64-stopping)
 keeps exact rational witnesses to prove that moving either endpoint
 inward would exclude a gradient value. Each coefficient can stop on
 absolute tolerance or binary64 optimality. The two flags stay separate.
+The [rational bounds client](GRADIENT_WIDTH.md#direct-bounds-from-rational-extrema)
+checks all support segments and uses their exact rational values to
+contract the outer bounds. It then runs the same optimality test.
 
 ### Proved examples
 

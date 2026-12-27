@@ -26,7 +26,7 @@ structure Represents (S : ℝ) (m : Model n h k) (p : Params n h k) (t : ℝ) : 
 
 variable {S : Int} {m : Model n h k} {p : Params n h k} {t : ℝ}
 
-private theorem dot_eq (a b : Fin n → Int) :
+theorem dot_eq (a b : Fin n → Int) :
     (dot a b : ℝ) = ∑ i, (a i : ℝ) * b i := by
   induction n with
   | zero => simp [dot]
@@ -146,7 +146,7 @@ theorem shifted_exact {w : Word} {x : ℝ} (hw : Binary64.real w = some x) :
   simpa only [ExactSign.scale,scale,Rat.cast_mul,Rat.cast_intCast,Int.cast_pow,
     Int.cast_ofNat,Rat.cast_pow,Rat.cast_ofNat] using congrArg (fun a : ℚ => (a : ℝ)) he
 
-private theorem decodes {w : Word} {z : Int} (hz : shiftedUnits w = some z) :
+theorem decodes {w : Word} {z : Int} (hz : shiftedUnits w = some z) :
     ∃ x, Binary64.real w = some x ∧ (z : ℝ) = x*scale := by
   have ok : ¬ (w ≥ 2^64 ∨ Binary64.exponent w = 2047) := by
     intro h
@@ -251,7 +251,7 @@ variable {F : Type} {bits : F → Word} {X : Box F n} {p : Params n h k} {t : �
 
 noncomputable def decode (bits : F → Word) (a : F) := Binary64.real (bits a)
 
-private theorem read_eq {a : F} {z : ℝ} (ha : decode bits a = some z) :
+theorem read_eq {a : F} {z : ℝ} (ha : decode bits a = some z) :
     (units bits a : ℝ) = z * scale := by
   obtain ⟨i,hi,he⟩ := shifted_exact ha
   simpa only [units,hi,Option.getD_some] using he

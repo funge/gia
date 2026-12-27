@@ -49,7 +49,7 @@ theorem improve_line (a b u v sign t : ℝ) (ht : t ∈ Set.Icc (0:ℝ) 1) :
     exact sub_nonpos.mp (diff.trans_le (mul_nonpos_of_nonpos_of_nonneg hn.le
       (sub_nonneg.mpr (GradientProduct.clamp_sq r t ht))))
 
-private theorem along (w v u : Vec n) (c t : ℝ) :
+theorem along (w v u : Vec n) (c t : ℝ) :
     predict u c (path l h w v t) = predict u c (endpoint l h w v false) +
       t*(predict u c (endpoint l h w v true) - predict u c (endpoint l h w v false)) := by
   simp only [path,predict,IntervalDotProduct.dot,mul_add,Finset.sum_add_distrib]

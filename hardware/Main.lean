@@ -1,3 +1,4 @@
+import GradientRationalProgram
 import GradientOptimalProgram
 import GradientWitnessProgram
 import GradientLowRankProgram
@@ -1021,12 +1022,12 @@ private def boxPlan {n h k : Nat} (ops : DirectedGradient.Engine Float IO) (tol 
 
 inductive Request where
   | forward | backprop | batchSum | batchMean | twoHidden | refine | uniformCount | adaptive | certify
-  | box | guidedBox | interiorBox | affineBox | jointBox | quadraticBox | lowRankBox | witnessBox | optimalBox
+  | box | guidedBox | interiorBox | affineBox | jointBox | quadraticBox | lowRankBox | witnessBox | optimalBox | rationalBox
   deriving BEq
 
 private def Request.interior (r : Request) : Bool :=
   r == .interiorBox || r == .affineBox || r == .jointBox || r == .quadraticBox ||
-    r == .lowRankBox || r == .witnessBox || r == .optimalBox
+    r == .lowRankBox || r == .witnessBox || r == .optimalBox || r == .rationalBox
 
 private def Request.guided (r : Request) : Bool := r == .guidedBox || r.interior
 
@@ -1047,30 +1048,31 @@ private def boxGradient {n h k : Nat} (request : Request) (depth : Nat) (counter
     counter.modify (· + 1)
     divide a b
   let eval := match request, hint with
-    | .lowRankBox, some f | .witnessBox, some f | .optimalBox, some f =>
+    | .lowRankBox, some f | .witnessBox, some f | .optimalBox, some f | .rationalBox, some f =>
       GradientLowRank.evaluate ops div (GradientInterior.axis? units f) W b U d v c t
     | .quadraticBox, some f =>
       GradientQuadratic.evaluate ops div (GradientInterior.axis? units f) W b U d v c t
     | .jointBox, some f => GradientJoint.evaluate ops (GradientInterior.axis? units f) W b U d v c t
     | .affineBox, some f => GradientAffine.evaluate ops (GradientInterior.axis? units f) W b U d v c t
     | _, _ => GradientBox.evaluate ops W b U d v c t
+  let bits := fun x : Float => x.toBits.toNat
+  let model := GradientOptimal.model bits W b U d v c t
+  let word := fun raw => Float.ofBits (UInt64.ofNat raw)
+  let eval := if request == .rationalBox then
+      GradientRational.evaluate ops bits word model eval
+    else eval
   let sides := match hint with
     | none => GradientBox.standard n
     | some f => GradientBox.guided (fun i => decide (0 < f[i].slope))
   let suggest : GradientBox.Suggest Float (GradientLine.Coord n h k) n :=
     match request.interior, hint with
     | true, some f =>
-      let model : GradientInterior.Model n h k :=
-        ⟨fun j i => units (W j i),fun j => units (b j),
-         fun l j => units (U l j),fun l => units (d l),fun l => units (v l),units c - units t⟩
-      let word := fun raw => Float.ofBits (UInt64.ofNat raw)
-      if request == .witnessBox || request == .optimalBox then GradientWitness.suggest model units word f tol
+      if request == .witnessBox || request == .optimalBox || request == .rationalBox then
+        GradientWitness.suggest model units word f tol
       else GradientInterior.suggest model units word f tol
     | _,_ => fun _ _ => []
-  let optimal := if request == .optimalBox then
-      let bits := fun x : Float => x.toBits.toNat
-      let m := GradientOptimal.model bits W b U d v c t
-      some (fun Y => GradientOptimal.verdict bits m Y sides)
+  let optimal := if request == .optimalBox || request == .rationalBox then
+      some (fun Y => GradientOptimal.verdict bits model Y sides)
     else none
   let some G ← GradientBox.walkSampling ops Float.isFinite suggest sides eval
       (boxPlan ops tol optimal hint) depth X | return none
@@ -1218,6 +1220,7 @@ def serve (request : Request) : IO Unit := do
       | .box => "BOX"
       | .guidedBox => "GUIDED_BOX"
       | .optimalBox => "OPTIMAL_BOX"
+      | .rationalBox => "RATIONAL_BOX"
       | .witnessBox => "WITNESS_BOX"
       | .lowRankBox => "LOW_RANK_BOX"
       | .quadraticBox => "QUADRATIC_BOX"
@@ -1232,7 +1235,7 @@ def serve (request : Request) : IO Unit := do
         pure (" " ++ String.mk ((← ref.get).reverse.map fun b => if b then '1' else '0'))
       | some _, none => pure " -"
       | none, _ => pure ""
-    let optimal ← if request != .optimalBox then pure ""
+    let optimal ← if request != .optimalBox && request != .rationalBox then pure ""
       else if result.isNone then pure " -"
       else pure (" " ++ String.mk ((← optimalFlags.get).map fun b => if b then '1' else '0'))
     output.putStrLn s!"{tag} {rendered} restored {if denormal then "denormal" else "clean"}{suffix}{flags}{optimal}"
@@ -1243,6 +1246,7 @@ def main (args : List String) : IO Unit := do
   if args == ["--dot"] then DotNative.serve
   else if args == ["--relu"] then ReluNative.serve .forward
   else if args == ["--backprop"] then ReluNative.serve .backprop
+  else if args == ["--box-rational"] then ReluNative.serve .rationalBox
   else if args == ["--box-optimal"] then ReluNative.serve .optimalBox
   else if args == ["--box-witness"] then ReluNative.serve .witnessBox
   else if args == ["--box-low-rank"] then ReluNative.serve .lowRankBox

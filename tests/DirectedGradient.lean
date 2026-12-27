@@ -1,3 +1,4 @@
+import GradientRational
 import GradientOptimal
 import GradientWitness
 import GradientLowRank
@@ -398,6 +399,33 @@ open GradientOptimal
 #guard !(inside (fun _ : Fin 1 => ⟨0,1⟩) ⟨#v[0],0⟩)
 #guard !(inside (fun _ : Fin 0 => ⟨0,0⟩) ⟨#v[],-1⟩)
 end Optimal
+
+section Rational
+open GradientRational
+open GradientOptimal (scale)
+
+-- On [1,2], x(3x-8) has minimum -16/3 at 4/3. The two endpoints alone
+-- would miss it. Scale the product to the same S⁷ used by the network.
+#guard (rounded id id (values 1 (-5*scale^7) 2 (-2*scale^7))).any fun B =>
+  B.lo == 0xc015555555555556 && B.hi == 0xc010000000000000
+#guard (rounded id id (values 1 (5*scale^7) 2 (2*scale^7))).any fun B =>
+  B.lo == 0x4010000000000000 && B.hi == 0x4015555555555556
+#guard (values 1 0 1 2).length == 2
+#guard (values 1 1 2 2).length == 2
+
+-- A bad word constructor cannot turn a guessed zero into an outer bound.
+#guard (rounded id (fun _ => 0) [⟨1,2⟩]).isNone
+#guard (rounded id (fun _ => 0x7ff0000000000000) [⟨0,1⟩]).isNone
+#guard (rounded id id [⟨1,0⟩]).isNone
+#guard (rounded id id []).isNone
+#guard (rounded id id [⟨scale^6,2⟩]).any fun B => B.lo == 0 && B.hi == 1
+#guard (rounded id id [⟨-(scale^6),2⟩]).any fun B => B.lo == 2^63+1 && B.hi == 2^63
+
+-- Exact sign tests still reject a face touching zero.
+#guard (activate (fun _ : Fin 1 => ⟨0,1⟩) (axis 0)).isNone
+#guard (activate (fun _ : Fin 1 => ⟨-1,0⟩) (axis 0)).isNone
+#guard (activate (fun _ : Fin 1 => ⟨-2,-1⟩) (axis 0)).any fun p => !p.1
+end Rational
 
 end GeneralizedIntervalArithmetic.DirectedGradientChecks
 

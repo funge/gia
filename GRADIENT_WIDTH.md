@@ -1377,3 +1377,116 @@ binary64 enclosures. The new test identified all 1,507 and flagged
 none of the other 221. Only 1,267 passed the zero-tolerance test.
 This measures coverage on those examples. The proof of the executable
 checker guarantees soundness for arbitrary proposals.
+
+## Direct bounds from rational extrema
+
+`--box-rational` uses the support segments to contract the outer
+intervals, then runs the independent optimality check. It accepts the
+same requests as `--box-optimal` and returns `RATIONAL_BOX` with the
+same absolute tolerance and optimality masks.
+
+The key extra obligation is coverage. An isolated witness proves that
+a value is possible. To discard values outside two proposed endpoints
+we must also bound every other input in the closed box.
+
+### From the network to a finite list of values
+
+The [executable pass](GradientRationalProgram.lean) uses integers in
+units of 1/S, where S = 2¹⁰⁷⁴. It retains a full vector of coefficients
+for each affine form in the original scaled coordinates Sx. It checks
+the two extreme corners of every preactivation in the direction of
+its own coefficients. A strictly positive minimum keeps the form.
+A strictly negative maximum gives the zero form. Any unresolved sign
+leaves the original directed result in place.
+
+[GradientRational.factors_sound](GradientRational.lean) proves that
+the resulting products equal S⁷ times the exact derivative coefficients
+throughout the box. This includes the bias blocks, which use a constant
+second factor. Neither collapsed input coordinates nor zero widths
+require a division.
+
+For each product the pass uses both support directions at each nonzero
+pivot of the second factor. A constant second factor needs just the two
+signed corners. The proof relates the integer normal to the real one by
+a strictly positive multiplier, so reversing a negative denominator and
+breaking ties along a support segment preserve its two endpoints.
+
+On a segment the product has the form (a + tu)(b + tv). The list
+contains its endpoint values and, when 0 < t < 1, its value at
+t = −(av + bu)/(2uv). A zero denominator produces no interior candidate.
+Each value is a ratio of integers. For n inputs this gives at most
+6 max(1, n) values per coefficient. Constructing each segment takes
+linear work in n, excluding the cost of large integer arithmetic.
+
+[GradientRational.sweep_cover](GradientRational.lean) uses the
+zonotope recovery theorem in both directions. For every real input,
+some listed value is at most its scaled coefficient and some listed
+value is at least that coefficient. These can come from different
+segments. No enumeration of the original box edges is needed in the
+client.
+
+### Checked outward rounding
+
+The pass proposes binary64 endpoints by cross-comparing the ratios,
+using the nearest-word routine and stepping outward when needed.
+It checks the actual words after conversion back from the native type.
+For endpoints L and U in minimum-subnormal units, every listed p/q
+must satisfy
+
+```
+q > 0     and     L S⁶ q ≤ p ≤ U S⁶ q.
+```
+
+[GradientRational.rounded_sound and enclose](GradientRational.lean)
+prove containment independently of the proposal algorithm. A missing
+or nonfinite endpoint, invalid denominator or failed comparison keeps
+the previous bound. The client intersects successful pairs with the
+existing enclosures and skips numerical singletons. A failed base
+evaluation still goes through the existing adaptive fallback.
+
+[GradientRational.improves](GradientRational.lean) proves containment
+and nesting at a given input box. The same pass applies to probes.
+The adaptive plan can change, so the nesting statement compares the
+two evaluations at one node. The [sampling theorem](GradientRational.lean)
+connects the independent optimality mask to least finite binary64
+enclosures of the derivative over the entire original real box.
+As before, native guarantees depend on the decoding and directed
+arithmetic contracts. Coverage of the outer bounds is proved even if
+the separate optimality test fails to find a witness.
+
+### Measurements against the optimal stopping client
+
+On the [96 seeded boxes](hardware/check_box.py), all 221 remaining
+loose root intervals contracted. The other 1,507 already had optimal
+endpoints. All 1,728 resulting pairs matched independent rational
+edge enumeration with a single outward rounding and passed the
+optimality test.
+
+For the eight dense networks, all 184 coefficients reached optimality
+at the root. Summed excess width is the sum of returned widths minus
+the exact real range widths. For these examples the unavoidable
+binary64 contribution is 5.30361 × 10⁻¹⁴.
+
+| Zero tolerance | Previous client | Rational bounds |
+| --- | ---: | ---: |
+| Tightest pairs at the root | 0/184 | 184/184 |
+| Summed excess at the root | 5.88253 × 10⁻¹² | 5.30361 × 10⁻¹⁴ |
+| Summed excess at depth cap four | 8.46259 × 10⁻¹³ | 5.30361 × 10⁻¹⁴ |
+| Directed operations at depth cap four | 1,355,528 | 45,810 |
+| Time at depth cap four | 4.31 s | 0.45 s |
+
+None of those 184 passed zero absolute tolerance. The two masks
+continue to express distinct guarantees. At tolerance 1/4096 both
+clients certified every coefficient and the additional exact work
+increased the time from 201 ms to 503 ms. This mode stays opt-in.
+The arm64 timings are medians of three batches after a warm-up,
+alternating order with other checks running. Each batch includes
+process startup and one pass over all eight networks in caller mode
+zero. Directed operation counts exclude integer work.
+
+The [native regression suite](hardware/check_optimal.py) checked
+1,248 requests in four caller rounding modes against independently
+computed extrema and stopping decisions. It returned 1,012 enclosures
+and 236 expected unknowns. The [Lean fixture](tests/DirectedGradient.lean)
+also exercises malformed endpoint conversions, signed half-subnormals,
+both signs of curvature and zero-inclusive activation ranges.
