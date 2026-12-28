@@ -1647,7 +1647,7 @@ the earlier zonotope sweep avoids this enumeration.
 From the repository root, run
 
 ```sh
-lake build GradientBoundary
+lake build GradientSubdivision
 python3 experiments/activation_boundaries/check.py
 ```
 
@@ -1655,7 +1655,7 @@ The [Lean driver](experiments/activation_boundaries/Main.lean) runs
 with `lake env lean --run experiments/activation_boundaries/Main.lean`.
 Each line starts with n, h and k, then the same decimal words as
 `--box-complete` for the input bounds, W, b, U, d, v, output bias
-and target. Omit the caller mode. The driver accepts n ≤ 2 and
+and target. Omit the caller mode. The exhaustive mode accepts n ≤ 2 and
 h + k ≤ 4. It returns comma-separated lower:upper words or `none`,
 including on malformed or oversized requests.
 
@@ -1669,3 +1669,106 @@ from the native directed arithmetic tests.
 Across 77 requests, 70 tables matched all 873 independently computed
 binary64 endpoint pairs. Seven requests returned the expected
 `none` for invalid inputs, overflow or an empty strict domain.
+
+## Adaptive activation-region subdivision
+
+[GradientSubdivision.binary64_subdivision](GradientSubdivision.lean)
+gives the same least binary64 intervals over strict inputs as the
+exhaustive crossing theorem. The guarantee still includes one-sided
+limits, and the derivative at a kink remains unspecified. On valid
+data, `evaluate_iff` proves that a table exists exactly when there is
+at least one strict input and all parameter derivatives at strict
+inputs stay within the finite binary64 range.
+
+### Choosing the calculation
+
+The first pass tests signs on the whole box using the exact affine
+forms. If all signs are strict, the evaluator takes the zonotope sweep
+without constructing corners. `stable_result` proves equality with
+`GradientRational.direct`, including its behavior on overflow.
+
+Otherwise, subdivision starts with the distinct corners of the box.
+The evaluator processes the first layer one neuron at a time. For each
+surviving first-layer mask, it forms the second-layer preactivations
+and processes those neurons on that region. Within each layer it visits
+indices in descending order. The choice to split depends on the exact
+signs in each region.
+
+| Signs present among the retained points | Action |
+| --- | --- |
+| Both positive and negative | Cut along the exact activation plane and keep both sides |
+| One strict sign, possibly with zeros | Keep just that mask and reuse the closed geometry |
+| All zero | Discard the branch before processing another neuron |
+
+The [shared clipping step](GradientClip.lean) applies these tests to
+each proposed side. Zero-valued points can remain in the geometry
+because they describe limits from a strict side. They cannot justify
+a branch on their own. `layer_feasible` proves that a partial mask
+survives exactly when a strict input realizes it. `leaves_spec`
+extends that result to the two layers together. Reordering the plane
+intersections preserves the region for each complete mask.
+
+A clipped region can have oblique faces. On these regions the
+evaluator uses the segment calculation from the crossing theorem.
+It combines all exact candidates before rounding either endpoint.
+Dropping an infeasible branch requires no error tolerance, depth
+limit or floating-point sign heuristic.
+
+### Running the adaptive evaluator
+
+Use the same requests as the exhaustive driver. The separator passes
+the remaining flags through Lean to the program.
+
+```sh
+lake build GradientSubdivision
+lake env lean --run experiments/activation_boundaries/Main.lean -- --adaptive --profile
+```
+
+Omit `--profile` for just the pairs or `none`. With profiling enabled,
+the first field is `stable` for the direct sweep, the number of strict
+regions for subdivision, or `invalid` for a rejected request. Adaptive
+mode accepts up to two inputs and 24 hidden units in total. These
+limits apply to the experimental driver. The theorem allows arbitrary
+finite widths. A crossing box can still have exponentially many
+corners and feasible masks.
+
+### Subdivision measurements
+
+The [independent check](experiments/activation_boundaries/check.py)
+compares the feasible masks counted by line intersections with the
+number of regions retained by the Lean evaluator. The same run checks
+the endpoint words against the rational polygon calculation. On the
+48 seeded two-input networks the exhaustive mode tries 768 complete
+patterns. The adaptive mode resolves one network with the direct sweep
+and retains 186 regions across the other 47 networks.
+
+The following times are milliseconds for one complete request through
+the Lean interpreter on arm64. They are medians of three runs after
+one warm-up, alternating order in one process with other checks
+running. They include parsing and output formatting, excluding process
+startup. Both modes use the same shortcut for a forced sign. These
+small examples measure the benefit of reusing partial regions. The
+number of regions alone does not predict the cost of sweeping the
+segments in each region.
+
+| Fixture | Possible masks | Strict regions | Exhaustive ms | Adaptive ms |
+| --- | ---: | ---: | ---: | ---: |
+| correlated | 16 | 2 | 195 | 55 |
+| seed1 | 16 | 4 | 2,109 | 1,414 |
+| seed6 | 16 | 2 | 208 | 53 |
+
+A separate one-input case has twelve identical first neurons with
+preactivation x on [−1, 1], twelve second neurons with identity weights
+and unit bias, one nonzero readout weight of one, output bias zero and
+target two. Only two of the 16,777,216 masks are feasible. Writing
+a = ReLU(x), the residual is a − 1, every readout derivative is a² − 1
+and the active first weight derivative is x(x − 1). The test checks
+all 193 coefficients against these formulas. The adaptive request
+took about 22 seconds in a single run including interpreter startup.
+We did not run exhaustive enumeration on this case.
+
+In total the adaptive check matched 1,066 endpoint pairs across 71
+successful requests and seven expected unknowns. The exhaustive check
+matched all 873 pairs and seven unknowns on the original 77 requests.
+Both checks exercise the Lean reference driver independently of the
+native arithmetic adapter.

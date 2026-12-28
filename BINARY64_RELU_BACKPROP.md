@@ -220,6 +220,10 @@ returns the least binary64 intervals over all inputs with strictly
 nonzero preactivations. This includes one-sided limits and leaves
 the derivative at a kink unspecified. The existing native clients
 retain their full-box semantics.
+The [adaptive evaluator](GRADIENT_WIDTH.md#adaptive-activation-region-subdivision)
+uses the direct sweep on stable boxes and splits crossing boxes only
+along feasible activation boundaries. It has the same strict-input
+guarantee as the exhaustive reference evaluator.
 
 ### Proved examples
 
