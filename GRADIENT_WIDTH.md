@@ -2309,3 +2309,112 @@ one warm-up per mode, alternating order and medians of five runs.
 They include parsing and formatting, exclude startup and ran
 alongside project checks. All output words matched. These timings
 are illustrative and vary with load.
+
+## Adaptive selection of subtree bounds
+
+The opt-in `--adaptive-pruning` mode decides separately for each live
+weight coordinate whether to try a quadratic bound. It shares the
+affine forward pass with the quadratic mode. A node only builds the
+extra coefficient tables on the first request for a refined product.
+
+### The decision
+
+Let A be the affine enclosure and B the interval between the current
+extremum witnesses. If A is inside B, retire the coordinate immediately.
+Otherwise the coordinate stays live unless a tighter enclosure certifies
+retirement. Only weights with varying affine bounds and a varying
+residual are eligible for the extra work.
+
+1. Skip refinement when the overlap of A and B has zero width or
+   they are disjoint.
+2. If A contains zero, try refinement when the overlap covers at
+   least a quarter of A. This includes equality for x(1−x) on [0,1],
+   where the affine product gives [0,1] and [0,1/4] suffices.
+3. If A excludes zero, try any positive overlap. On [9,11], x(20−x)
+   ranges over [99,100] inside [81,121]. Here even 1/40 coverage
+   can justify a successful check.
+
+These thresholds control cost. They may miss opportunities to prune.
+Declining a trial keeps the coordinate live. Only containment in B
+can retire it. Before the first feasible region supplies witnesses,
+all coordinates remain live.
+
+### What Lean proves
+
+* [`trial_sound` and `trial_sandwich`](GradientSubtreeQuadratic.lean)
+  prove enclosure for either choice and nest the chosen bound between
+  the full quadratic and affine bounds.
+* [`screen_between`](GradientSubtree.lean) proves that, given the same
+  node, witnesses and incoming coordinates, the jobs left by full
+  quadratic screening are a subset of those left by adaptive screening,
+  which are a subset of those left by affine screening.
+* [`adaptive_eq`](GradientSubtree.lean) gives identical optional
+  binary64 results on ordered boxes. The traversal still covers strict
+  inputs and their limiting extrema, with the previous unknown cases.
+  The local containment results give no guarantee about total work or
+  runtime.
+
+### Running and measuring the policy
+
+```sh
+lake build GradientSubtree
+lake env lean --run experiments/activation_boundaries/Main.lean -- --adaptive-pruning --profile
+python3 experiments/activation_boundaries/check.py
+python3 experiments/activation_boundaries/compare_pruning.py
+```
+
+The existing `--adaptive` flag selects activation-region subdivision
+and keeps its original behavior. On divided boxes `--adaptive-pruning`
+appends three counters to the five fields used by `--quadratic`.
+These count eligible coordinate checks, attempted refinements and
+additional retirements due to successful refinements, in that order.
+A product shared across coordinates can contribute several checks.
+One retirement before a split can avoid several exact region searches.
+
+On the 90-request suite all three policies matched the independent
+reference for 1,258 optimal endpoint pairs and seven expected unknowns.
+Adaptive pruning attempted 269 of 986 eligible checks and retired 39
+additional coordinates. It matched full quadratic pruning on all five
+aggregate work counts, including 229 visited regions and 2,008 exact
+searches. On `folded_product` all seven attempts succeeded. On
+`quadratic_skip` seven of ten succeeded, including the retirements
+needed to skip both children of the last cut.
+
+| Fixture | Affine ms | Quadratic ms | Adaptive pruning ms |
+| --- | ---: | ---: | ---: |
+| folded_product | 16.4 | 16.5 | 14.4 |
+| quadratic_skip | 98.7 | 72.9 | 68.8 |
+| oblique | 11.1 | 13.5 | 11.2 |
+| shared_delta | 48.7 | 53.8 | 50.5 |
+| symmetric | 280.2 | 282.0 | 280.5 |
+
+Across the 48 seeded networks the adaptive policy attempted 247 of
+904 eligible checks and kept all 25 additional retirements. Both
+quadratic policies required 1,402 exact searches, compared with
+1,427 for affine screening. The sums of per-case median times were
+1.87 seconds for affine, 2.22 for quadratic and 1.94 for adaptive
+pruning. Adaptive pruning was faster than quadratic on 45 networks
+and faster than affine on nine.
+
+These arm64 Lean interpreter measurements used a single process,
+rotating the order of the three modes, with one warm-up and three
+timed runs per mode and request. Times include parsing and formatting
+and exclude startup. All output words matched. Timing depends on
+system load and the distribution of activation regions.
+
+The [comparison script](experiments/activation_boundaries/compare_pruning.py)
+also tests 96 additional two-dimensional networks on [−1,1] × [−1/2,2],
+with hidden widths two or three and half-integer parameters. All three
+policies matched the independent reference on 1,896 endpoint pairs.
+Adaptive pruning attempted 2,021 of 4,957 eligible checks and retired
+184 additional coordinates. The two quadratic policies each required
+4,960 exact searches, compared with 5,139 for affine screening. Their
+first five profile fields agreed on each network in both seeded sets.
+
+Using the same timing procedure on the additional networks, the sums
+of per-case medians were 10.19 seconds for affine, 12.46 for quadratic
+and 10.79 for adaptive pruning. Adaptive pruning was faster than full
+quadratic on 95 of 96 and faster than affine on two. Saving quadratic
+checks helped compared with running all of them. The smaller number
+of exact searches usually did not pay for the extra screening compared
+with affine alone.

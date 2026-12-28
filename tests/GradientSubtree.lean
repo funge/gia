@@ -163,6 +163,31 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   let r := productBound ps a e
   r.lo == -1 && r.hi == 8
 
+-- Touching an endpoint or covering just below a quarter of an
+-- interval containing zero leaves the product for exact search.
+-- Equality at the quarter threshold still justifies a trial.
+#guard
+  let old : QInterval := ⟨-4,0,by decide⟩
+  !worthwhile old ⟨0,2,by decide⟩ &&
+  !worthwhile old ⟨1,2,by decide⟩ &&
+  !worthwhile old ⟨-99/100,1,by norm_num⟩ &&
+  worthwhile old ⟨-1,0,by decide⟩ &&
+  worthwhile ⟨-2,2,by norm_num⟩ ⟨-1/2,1/2,by norm_num⟩
+
+-- Away from zero, x(20-x) on [9,11] ranges over [99,100]
+-- inside [81,121]. A quarter-width cutoff would miss this case.
+#guard
+  let m : Model 1 1 1 := ⟨fun _ _ => scale,fun _ => 0,fun _ _ => scale,
+    fun _ => 0,fun _ => -scale,20*scale⟩
+  let ps := GradientClip.points (n := 1) (fun _ => ⟨9*scale,11*scale⟩) []
+  let unit := (scale : ℚ)^7
+  let best : QInterval := ⟨99,100,by decide⟩
+  let t : State 1 1 1 := {best := some ⟨fun _ => best.mul (.point unit)⟩}
+  let q : GradientLine.Coord 1 1 1 := .output 0
+  (screen .affine true m ps t full).get q &&
+    !(screen .adaptive true m ps t full).get q &&
+    (screen .adaptive false m ps t full).get q
+
 -- On the positive half, dv[0] = x(x-1). The negative half already
 -- witnesses its entire range before the split at 1/2.
 #guard
@@ -176,8 +201,10 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   let unit := (scale : ℚ)^7
   let I : Box Int 1 := fun _ => ⟨-scale,scale⟩
   let b := search m I .quadratic
+  let c := search m I .adaptive
   old.lo == -unit && new.lo*4 == -unit && new.hi == 0 &&
-    (b.requested,b.solved) == (34,20)
+    (b.requested,b.solved) == (34,20) &&
+    (c.requested,c.solved,c.work.eligible,c.work.tried,c.work.retired) == (34,20,13,7,7)
 
 -- After x=5/8 and y=1, a subtree still straddles y=1/4.
 -- Retiring the remaining products skips both children at once.
@@ -189,8 +216,10 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   let I : Box Int 2 := fun i => ⟨0,if i == 0 then scale else 2*scale⟩
   let a := search m I .affine
   let b := search m I .quadratic
+  let c := search m I .adaptive
   (a.leaves,a.skipped,a.solved) == (6,0,48) &&
-    (b.leaves,b.skipped,b.solved) == (4,1,31)
+    (b.leaves,b.skipped,b.solved) == (4,1,31) &&
+    (c.leaves,c.skipped,c.solved,c.work.eligible,c.work.tried,c.work.retired) == (4,1,31,16,10,7)
 
 theorem first_leaf {n h k : ℕ} (m : Model n h k) (ps : List (GradientClip.Point n)) :
     screen .selective true m ps {} full = full := rfl

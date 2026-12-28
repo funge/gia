@@ -206,7 +206,9 @@ def symmetric():
 def check(mode):
     adaptive = mode != "exhaustive"
     prune = mode == "pruned"
-    shared = mode in ("affine", "quadratic")
+    choose = mode == "adaptive-pruning"
+    quadratic = mode == "quadratic" or choose
+    shared = mode == "affine" or quadratic
     selective = mode == "selective" or shared
     subtree = mode == "subtree" or selective
     requests, answers = [], []
@@ -230,6 +232,7 @@ def check(mode):
     pairs = unknowns = stable = regions = 0
     leaves = splits = pruned = 0
     capacity = requested = executed = 0
+    eligible = tried = retired = 0
     jobs = skipped = possible = tested = solved = 0
     for line, (name, answer), got in zip(requests, answers, rows, strict=True):
         if subtree:
@@ -237,6 +240,21 @@ def check(mode):
             if tag not in ("invalid", "stable"):
                 visited, expanded, removed, *work = map(int, tag.split(":"))
                 if selective:
+                    if choose:
+                        work, decisions = work[:2], work[2:]
+                        candidates, attempts, wins = decisions
+                        assert 0 <= wins <= attempts <= candidates
+                        eligible += candidates
+                        tried += attempts
+                        retired += wins
+                        expected_decisions = {
+                            "first_split": [3, 0, 0],
+                            "folded_product": [13, 7, 7],
+                            "quadratic_skip": [16, 10, 7],
+                            "shared_delta": [11, 5, 0],
+                        }
+                        if name in expected_decisions:
+                            assert decisions == expected_decisions[name], (name, decisions)
                     incoming, ran = work
                     n, h, k = map(int, line.split()[:3])
                     size = h*(n+1) + k*(h+2) + 1
@@ -249,8 +267,8 @@ def check(mode):
                         "across_layers": [12, 11],
                         "siblings": [27, 25],
                         "symmetric": [495, 100],
-                        "folded_product": [34, 20] if mode == "quadratic" else [36, 28],
-                        "quadratic_skip": [35, 31] if mode == "quadratic" else [52, 48],
+                        "folded_product": [34, 20] if quadratic else [36, 28],
+                        "quadratic_skip": [35, 31] if quadratic else [52, 48],
                         "shared_inputs": [34, 18] if shared else [36, 20],
                         "shared_error": [12, 12] if shared else [32, 31],
                         "shared_delta": [38, 35] if shared else [38, 38],
@@ -273,7 +291,7 @@ def check(mode):
                 if name == "shared_error":
                     assert stats == ((1, 1, 1) if shared else (3, 2, 0))
                 if name == "quadratic_skip":
-                    assert stats == ((4, 4, 1) if mode == "quadratic" else (6, 5, 0))
+                    assert stats == ((4, 4, 1) if quadratic else (6, 5, 0))
                 if name == "no_seed":
                     assert stats == (2, 2, 0)
                 if name == "symmetric":
@@ -317,6 +335,8 @@ def check(mode):
         if selective:
             print(f"Of {capacity} coordinates in visited regions, {requested} reached leaves "
                   f"and {executed} required exact search")
+        if choose:
+            print(f"Refined {tried}/{eligible} eligible coordinates, retired {retired}")
     elif adaptive:
         print(f"PASS {stable} direct sweeps, {regions} strict regions from subdivision")
 
@@ -331,7 +351,7 @@ def check_plain():
     assert expected(data["cross_overflow"]) == ("2", "none")
     data.update(subtree_cases())
     names.extend(name for name, _ in subtree_cases())
-    for mode in ("--pruned", "--subtree", "--selective", "--affine", "--quadratic"):
+    for mode in ("--pruned", "--subtree", "--selective", "--affine", "--quadratic", "--adaptive-pruning"):
         rows = run([request(data[name]) for name in names], (mode,))
         for name, row in zip(names, rows, strict=True):
             assert row == expected(data[name])[1], (name, row)
@@ -339,6 +359,7 @@ def check_plain():
 
 
 if __name__ == "__main__":
+    check("adaptive-pruning")
     check("quadratic")
     check("affine")
     check("selective")
