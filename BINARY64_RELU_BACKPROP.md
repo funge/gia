@@ -234,6 +234,11 @@ clipping them, when earlier witnesses cover every gradient coordinate.
 [Coordinate-selective pruning](GRADIENT_WIDTH.md#coordinate-selective-subtree-pruning)
 can retire individual derivatives while continuing to search for the
 others. Lean proves both modes return identical binary64 words.
+[Shared affine bounds](GRADIENT_WIDTH.md#shared-affine-dependence-in-subtree-bounds)
+preserve cancellation through the second preactivations, residual and
+backward coefficients. On a clipped region with a strict completion,
+every gradient bound used for pruning is at least as tight as the
+independent interval bound. The returned words remain identical.
 
 ### Proved examples
 

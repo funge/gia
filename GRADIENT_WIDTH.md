@@ -2080,3 +2080,121 @@ In a separate paired run over all 48 seeded networks with the same
 timing method, selective pruning was faster on 39. The median per-case
 speedup was 1.24×. Summing the individual medians gave 2.32 seconds
 for whole-subtree pruning and 1.74 seconds for selective pruning.
+
+## Shared affine dependence in subtree bounds
+
+The `--affine` mode uses the same coordinate-selective search with a
+tighter bound at internal nodes and leaves. It can exploit cancellation
+even before all first-layer signs have been determined.
+
+For example, on [−1, 1]² let the first layer produce two copies of x + 2
+and a third activation max(0, y). Subtract the copies, add the third
+activation and add 1/2. Independent interval arithmetic gives
+[−3/2, 7/2] before the next ReLU and [0, 7/2] after it. Combining the
+two copies as functions of the **same x** gives [1/2, 3/2] both before
+and after the ReLU. The result is exact even though y crosses zero.
+The [Lean fixture](tests/GradientSubtree.lean) checks these bounds
+through the output bias gradient with unit readout and zero offset.
+
+### What the bound retains
+
+[GradientSubtreeBounds](GradientSubtreeBounds.lean) represents a
+quantity by an affine function of the original inputs and an interval
+remainder. At a weighted sum it adds the affine coefficients first,
+then ranges that single function over the current clipped points.
+The remainders are summed independently. The same rule applies to
+second preactivations and the readout residual.
+
+* If the upper endpoint is nonpositive, the activation is zero.
+* If the lower endpoint is nonnegative, the activation preserves the
+  affine function and its remainder.
+* If both signs are possible, the activation becomes an independent
+  remainder from zero to the positive upper endpoint. Other neurons
+  keep their shared input coefficients.
+
+At a zero-only preactivation these rules describe the activation
+value. As before, only strict completions enter the derivative proof.
+
+The backward pass also uses the common prediction error e. With
+second-layer signs represented by gates g, readout weights v and
+second-layer weights U, the contribution to first neuron j before
+its own gate is
+
+```
+e · Σₗ Uₗⱼ gₗ vₗ .
+```
+
+The bound sums gated coefficients before multiplying by the error.
+For example, two paths carrying e and −e cancel exactly even if e
+varies. The resulting gradient products still use interval
+multiplication for screening. The exact product solver handles any
+coordinate whose bound can still improve a witnessed extremum.
+
+### Guarantees
+
+* `extent_exact` proves that affine minima and maxima computed from
+  clipped points are exact on the closure of a nonempty strict region.
+  `second_exact` applies this result when the cuts include every
+  first-layer sign. Each second preactivation then has its least
+  closed interval, even if its own sign is still unresolved.
+* [`sharedForward_inside` and `envelope_inside`](GradientSubtreeRefinement.lean)
+  compare both bounds on the **same** clipped node. The affine
+  second-preactivation and residual intervals lie inside the
+  independent bounds. If the node contains a strict network input,
+  the containment holds for every gradient coordinate as well.
+  The latter condition excludes zero-only gates when comparing
+  derivative masks. These are local containment theorems. They make
+  no claim about elapsed time or total tree size.
+* [`endpoints_eq` and `affine_eq`](GradientSubtree.lean) prove exact
+  agreement of the extremum lists and the optional binary64 tables
+  with the earlier traversals on ordered boxes. Only witnesses from
+  completed feasible regions can change the endpoints. The finite
+  overflow and empty-domain rules are unchanged.
+
+### Work and timings
+
+```sh
+lake build GradientSubtree GradientSubtreeRefinement
+lake env lean --run experiments/activation_boundaries/Main.lean -- --affine --profile
+python3 experiments/activation_boundaries/check.py
+```
+
+The input format, driver limits and five profile fields match
+`--selective`. The existing modes remain available. On the same 88
+requests, the independent check matched 1,222 endpoint pairs and
+seven expected unknowns in each mode. Both took 16 direct sweeps.
+
+| Work on divided boxes | Selective | Affine |
+| --- | ---: | ---: |
+| Strict regions visited out of 255 | 229 | 221 |
+| Two-sided splits expanded | 183 | 178 |
+| Subtrees skipped | 7 | 10 |
+| Coordinates arriving at leaves | 3,390 | 3,300 |
+| Exact region searches | 2,258 | 1,982 |
+
+Three added regressions isolate cancellations in a second preactivation
+(`shared_inputs`), the residual (`shared_error`) and a first-layer
+delta (`shared_delta`). In `shared_error`, two identical active
+readout terms have opposite weights. The residual vanishes even though
+another second neuron crosses. One feasible leaf witnesses the entire
+zero gradient table, so the affine search skips the remaining split.
+
+| Fixture | Selective ms | Affine ms |
+| --- | ---: | ---: |
+| shared_inputs | 11.5 | 9.4 |
+| shared_error | 10.2 | 4.4 |
+| shared_delta | 37.7 | 33.7 |
+| seed8 | 26.3 | 22.0 |
+| seed14 | 15.7 | 16.6 |
+| oblique | 8.1 | 8.8 |
+| symmetric | 191.1 | 193.1 |
+
+Across the 48 seeded networks, affine pruning needed fewer exact
+searches on 25 and the same number on 23, reducing their total from
+1,679 to 1,427. Computing the additional affine forms takes time.
+It ran faster on 27 networks with a median per-case speedup of 1.01×.
+The sums of individual medians were 1.53 and 1.40 seconds respectively.
+These paired arm64 Lean interpreter measurements used the same
+warm-up, alternating order and median of three as above. All output
+words matched. Timings include parsing and formatting, exclude startup
+and were collected while other checks were running.

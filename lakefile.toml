@@ -786,3 +786,9 @@ name = "GradientPruning"
 
 [[lean_lib]]
 name = "GradientSubtree"
+
+[[lean_lib]]
+name = "GradientSubtreeBounds"
+
+[[lean_lib]]
+name = "GradientSubtreeRefinement"

@@ -1,4 +1,4 @@
-import GradientPruning
+import GradientSubtreeBounds
 
 namespace GeneralizedIntervalArithmetic.GradientSubtree
 open HardwareAddition GradientRational GradientClip GradientBox GradientInterior
@@ -16,165 +16,6 @@ variable {n h k r : ℕ} {I : Box Int n} {m : Model n h k}
 
 private theorem get {α : Type} (f : Fin n → α) (i : Fin n) : (Vector.ofFn f)[i] = f i :=
   Vector.getElem_ofFn i.isLt
-
-/-- Bound a linear objective on the current clipped geometry. The empty
-case is unreachable for a supported input. -/
-def extent (a : Factor n) : List (Point n) → QInterval
-  | [] => .point 0
-  | p::ps => ps.foldl (fun b q => b.hull (.point (GradientClip.eval a q))) (.point (GradientClip.eval a p))
-
-private theorem extent_mem (a : Factor n) {p : Point n} (hp : p ∈ ps) :
-    (extent a ps).Contains (val a (real p)) := by
-  rw [← eval_eq]
-  cases ps with
-  | nil => contradiction
-  | cons q qs =>
-    have aux (rs : List (Point n)) (b : QInterval)
-        (h : b.Contains (GradientClip.eval a p) ∨ p ∈ rs) :
-        (rs.foldl (fun c z => c.hull (.point (GradientClip.eval a z))) b).Contains (GradientClip.eval a p) := by
-      induction rs generalizing b with
-      | nil => simpa using h
-      | cons z zs ih =>
-        apply ih
-        rcases h with ha | ha
-        · exact .inl (hull_encloses (.inl ha))
-        rcases List.mem_cons.mp ha with rfl | hb
-        · exact .inl (hull_encloses (.inr ⟨le_rfl,le_rfl⟩))
-        exact .inr hb
-    apply aux
-    rcases List.mem_cons.mp hp with rfl | h
-    · exact .inl ⟨le_rfl,le_rfl⟩
-    exact .inr h
-
-theorem extent_sound (hx : Supported ps x) (a : Factor n) :
-    (extent a ps).Contains (val a x) := by
-  obtain ⟨p,hp,hl⟩ := hx (-slope a)
-  obtain ⟨q,hq,hu⟩ := hx (slope a)
-  simp only [IntervalDotProduct.dot,Pi.neg_apply,neg_mul,Finset.sum_neg_distrib,
-    neg_le_neg_iff] at hl
-  exact ⟨(extent_mem a hp).1.trans (add_le_add_right hl _),
-    (add_le_add_right hu _).trans (extent_mem a hq).2⟩
-
-def fixed (c : Int) := QInterval.point c
-
-private theorem fixed_mem (c : Int) : (fixed c).Contains c := by
-  simp [fixed,QInterval.Contains,QInterval.point]
-
-def weighted (w : Fin r → Int) (c : Int) (a : Fin r → QInterval) : QInterval :=
-  let v := Vector.ofFn fun i => (fixed (w i)).mul (a i)
-  ⟨(∑ i : Fin r, v[i].lo) + c, (∑ i : Fin r, v[i].hi) + c,
-    add_le_add_right (Finset.sum_le_sum fun i _ => v[i].ordered) _⟩
-
-private theorem weighted_mem (w : Fin r → Int) (c : Int)
-    {a : Fin r → QInterval} {f : Fin r → Factor n} (ha : ∀ i, (a i).Contains (val (f i) x)) :
-    (weighted w c a).Contains (val (linear w c f) x) := by
-  have h (i) := mul_encloses (fixed_mem (w i)) (ha i)
-  simp only [weighted,QInterval.Contains,Rat.cast_add,Rat.cast_sum,Rat.cast_intCast,
-    linear_val,get]
-  exact ⟨add_le_add_right (Finset.sum_le_sum fun i _ => (h i).1) _,
-    add_le_add_right (Finset.sum_le_sum fun i _ => (h i).2) _⟩
-
-/-- The strict domain excludes equality. A zero endpoint permits only
-the sign on the other side. A crossing retains both possibilities. -/
-def masked (z d : QInterval) :=
-  if z.hi ≤ 0 then fixed 0 else if 0 ≤ z.lo then d else (fixed 0).hull d
-
-private theorem gate_mem {b : Bool} {a : Factor n} {z : QInterval}
-    (hz : z.Contains (val a x)) (hs : 0 < val (signed b a) x) :
-    (z.maximum (fixed 0)).Contains (val (gate b a).2 x) := by
-  have h := maximum_encloses hz (fixed_mem 0)
-  cases b <;> simp [signed,times_val] at hs <;>
-    simpa [gate,const_val,hs.le] using h
-
-private theorem mask_mem {b : Bool} {a f : Factor n} {z d : QInterval}
-    (hz : z.Contains (val a x)) (hs : 0 < val (signed b a) x)
-    (hd : d.Contains (val f x)) :
-    (masked z d).Contains (val (if b then f else constant 0) x) := by
-  cases b <;> simp [signed,times_val] at hs
-  · have h : ¬ 0 ≤ z.lo := fun e => (not_le.mpr hs) ((Rat.cast_nonneg.mpr e).trans hz.1)
-    simp only [masked,if_neg h,Bool.false_eq_true,if_false,const_val]
-    split
-    · exact fixed_mem 0
-    exact hull_encloses (.inl (fixed_mem 0))
-  have h : ¬ z.hi ≤ 0 := fun e => (not_le.mpr hs) (hz.2.trans (Rat.cast_nonpos.mpr e))
-  simp only [masked,if_neg h,if_true]
-  split
-  · exact hd
-  exact hull_encloses (.inr hd)
-
-/-- A single rational forward/backward pass over a partial region.
-The resulting box is used only to reject subtrees. -/
-@[inline]
-def envelope (m : Model n h k) (ps : List (Point n)) : Lookup (Coord n h k) QInterval :=
-  let z := Vector.ofFn fun j => extent (first m j) ps
-  let a := Vector.ofFn fun j : Fin h => z[j].maximum (fixed 0)
-  let u := Vector.ofFn fun l => weighted (m.U l) (m.d l*scale^2) fun j => a[j]
-  let e := weighted m.v (m.offset*scale^3) fun l => u[l].maximum (fixed 0)
-  let d := Vector.ofFn fun l : Fin k => masked u[l] ((fixed (m.v l)).mul e)
-  let g := Vector.ofFn fun j : Fin h => masked z[j] (weighted (fun l => m.U l j) 0 fun l => d[l])
-  let inputs := Vector.ofFn fun i : Fin n => extent (axis i) ps
-  ⟨fun
-    | .weight₁ j i => g[j].mul inputs[i]
-    | .bias₁ j => g[j].mul (fixed scale)
-    | .weight₂ l j => d[l].mul a[j]
-    | .bias₂ l => d[l].mul (fixed (scale^2))
-    | .output l => e.mul (u[l].maximum (fixed 0))
-    | .bias => e.mul (fixed (scale^3))⟩
-
-noncomputable def objective (m : Model n h k) (s : Pattern h k) (x : Vec n) (q : Coord n h k) :=
-  val (forms m s q).1 x * val (forms m s q).2 x
-
-set_option maxHeartbeats 450000 in
-theorem envelope_sound (hx : Supported ps x) (hs : x ∈ region I (planes m s))
-    (q : Coord n h k) : ((envelope m ps).get q).Contains (objective m s x q) := by
-  obtain ⟨_,h₁,h₂⟩ := GradientBoundary.in_region.mp hs
-  let z := Vector.ofFn fun j => extent (first m j) ps
-  let a := Vector.ofFn fun j : Fin h => z[j].maximum (fixed 0)
-  let u := Vector.ofFn fun l => weighted (m.U l) (m.d l*scale^2) fun j => a[j]
-  let err := weighted m.v (m.offset*scale^3) fun l => u[l].maximum (fixed 0)
-  let d := Vector.ofFn fun l : Fin k => masked u[l] ((fixed (m.v l)).mul err)
-  let g := Vector.ofFn fun j : Fin h => masked z[j] (weighted (fun l => m.U l j) 0 fun l => d[l])
-  let inputs := Vector.ofFn fun i : Fin n => extent (axis i) ps
-  let A := fun j => gate (s.1 j) (first m j)
-  let B := fun l => gate (s.2 l) (second m s l)
-  let e := linear m.v (m.offset*scale^3) fun l => (B l).2
-  let δ := Vector.ofFn fun l => if (B l).1 then times (m.v l) e else constant 0
-  let γ := Vector.ofFn fun j => if (A j).1 then
-    linear (fun l => m.U l j) 0 (fun l => δ[l]) else constant 0
-  have hz (j : Fin h) : z[j].Contains (val (first m j) x) := by
-    rw [show z[j] = _ from get _ j]
-    exact extent_sound hx _
-  have ha (j : Fin h) : a[j].Contains (val (A j).2 x) := by
-    simp only [a,get]
-    exact gate_mem (hz j) (h₁ j)
-  have hu (l : Fin k) : u[l].Contains (val (second m s l) x) := by
-    simp only [u,get]
-    exact weighted_mem _ _ ha
-  have hb (l : Fin k) : (u[l].maximum (fixed 0)).Contains (val (B l).2 x) :=
-    gate_mem (hu l) (h₂ l)
-  have he : err.Contains (val e x) := weighted_mem _ _ hb
-  have hd (l : Fin k) : d[l].Contains (val δ[l] x) := by
-    simp only [d,δ,get]
-    apply mask_mem (hu l) (h₂ l)
-    rw [times_val]
-    exact mul_encloses (fixed_mem _) he
-  have hg (j : Fin h) : g[j].Contains (val γ[j] x) := by
-    simp only [g,γ,get]
-    exact mask_mem (hz j) (h₁ j) (weighted_mem _ _ hd)
-  have hc (c : Int) : (fixed c).Contains (val (constant (n := n) c) x) := by
-    rw [const_val]
-    exact fixed_mem c
-  match q with
-  | .weight₁ j i =>
-    have hi : inputs[i].Contains (val (axis i) x) := by
-      simp only [inputs,get]
-      exact extent_sound hx _
-    exact mul_encloses (hg j) hi
-  | .bias₁ j => exact mul_encloses (hg j) (hc scale)
-  | .weight₂ l j => exact mul_encloses (hd l) (ha j)
-  | .bias₂ l => exact mul_encloses (hd l) (hc (scale^2))
-  | .output l => exact mul_encloses he (hb l)
-  | .bias => exact mul_encloses he (hc (scale^3))
 
 abbrev Table (n h k : ℕ) := Lookup (Coord n h k) QInterval
 
@@ -210,6 +51,7 @@ structure State (n h k : ℕ) where
 inductive Mode where
   | whole
   | selective
+  | affine
   deriving DecidableEq
 
 /-- Branch-local work. The incumbent in State is shared by siblings. -/
@@ -231,20 +73,19 @@ def dominated (m : Model n h k) (ps : List (Point n)) (b : State n h k) : Bool :
     (GradientOptimal.coordinates n h k).all fun q =>
       contained (box.get q) (t.get q)
 
-/-- A disabled test is the identity. At a crossing either mode may
-retire the entire subtree. Selective mode also checks individual
+/-- A disabled test is the identity. At a crossing any mode may
+retire the entire subtree. Selective and affine modes also check
 coordinates before starting a leaf solve. -/
 @[inline]
 def screen (mode : Mode) (test : Bool) (m : Model n h k) (ps : List (Point n))
     (b : State n h k) (live : Mask n h k) : Mask n h k :=
   if !test then live else
-  match mode with
-  | .whole => if dominated m ps b then ⟨fun _ => false⟩ else live
-  | .selective =>
+  if mode = .whole then (if dominated m ps b then ⟨fun _ => false⟩ else live)
+  else
     match b.best with
     | none => live
     | some t =>
-      let box := envelope m ps
+      let box := envelope m ps (decide (mode = .affine))
       cache fun q => live.get q && !contained (box.get q) (t.get q)
 
 def solve (c : GradientBoundary.Cell n h k) (q : Coord n h k) :=
@@ -263,7 +104,7 @@ def update (old : Option (Table n h k)) (live : Mask n h k)
 
 def recordLeaf (mode : Mode) (m : Model n h k) (s : Pattern h k) (ps : List (Point n))
     (live : Mask n h k) (b : State n h k) : State n h k :=
-  let todo := screen mode (decide (mode = .selective)) m ps b live
+  let todo := screen mode (decide (mode ≠ .whole)) m ps b live
   let t := cache (update b.best todo ⟨ps,forms m s⟩)
   {b with
     best := some t, leaves := b.leaves+1
@@ -345,9 +186,8 @@ theorem screen_subset (q : Coord n h k)
   unfold screen at h
   split at h
   · exact h
-  cases mode
-  · dsimp only at h
-    split at h <;> first | exact h | contradiction
+  split at h
+  · split at h <;> first | exact h | contradiction
   cases he : b.best <;> simp [he,cache_get] at h
   · exact h
   exact h.1
@@ -361,9 +201,8 @@ theorem screen_sound (hx : Supported ps x) (hs : x ∈ region I (planes m s))
   unfold screen at hd
   split at hd
   · contradiction
-  cases mode
-  · dsimp only at hd
-    split at hd
+  split at hd
+  · split at hd
     · rename_i h
       exact dominated_sound hx hs h q
     contradiction
@@ -371,7 +210,7 @@ theorem screen_sound (hx : Supported ps x) (hs : x ∈ region I (planes m s))
   | none => simp [he,hq] at hd
   | some table =>
     simp [he,cache_get,hq,contained] at hd
-    have h := envelope_sound hx hs q
+    have h := envelope_sound hx hs q (decide (mode = .affine))
     exact ⟨table,he,(Rat.cast_le.mpr hd.1).trans h.1,h.2.trans (Rat.cast_le.mpr hd.2)⟩
 
 private theorem solve_spec (cell : GradientBoundary.Cell n h k) (q : Coord n h k)
@@ -404,7 +243,7 @@ private theorem leaf_spec (hb : Valid m I b) (hn : points I (cuts m s) ≠ []) :
     Step m I b out ∧ ∀ x ∈ region I (cuts m s), CoveredOn live m out s x := by
   let cell : GradientBoundary.Cell n h k := ⟨points I (cuts m s),forms m s⟩
   have hs (q) := solve_spec cell q hn
-  let todo := screen mode (decide (mode = .selective)) m (points I (cuts m s)) b live
+  let todo := screen mode (decide (mode ≠ .whole)) m (points I (cuts m s)) b live
   let f := update b.best todo cell
   let out := recordLeaf mode m s (points I (cuts m s)) live b
   have ho : out.best = some (cache f) := rfl
@@ -654,10 +493,11 @@ private theorem includes_found (hi : low I ≤ high I) {q : Coord n h k} {v : �
   rintro _ ⟨x,hx,rfl⟩
   exact (search_spec m I mode).2 s x hx q
 
-/-- The two traversals return identical rational extrema, even when
+/-- All traversals return identical rational extrema, even when
 the strict domain is empty or an extremum would overflow binary64. -/
-theorem endpoints_eq (m : Model n h k) (hi : low I ≤ high I) (q : Coord n h k) :
-    endpoints (search m I .selective) q = endpoints (search m I .whole) q := by
+theorem endpoints_eq (m : Model n h k) (hi : low I ≤ high I) (q : Coord n h k)
+    (mode : Mode := .selective) :
+    endpoints (search m I mode) q = endpoints (search m I .whole) q := by
   have compare (a b : Mode) (ta : Table n h k) (ha : (search m I a).best = some ta) :
       ∃ tb, (search m I b).best = some tb ∧
         (tb.get q).lo ≤ (ta.get q).lo ∧ (ta.get q).hi ≤ (tb.get q).hi := by
@@ -667,27 +507,34 @@ theorem endpoints_eq (m : Model n h k) (hi : low I ≤ high I) (q : Coord n h k)
     cases Option.some.inj (hb.symm.trans hc)
     exact ⟨_,hb,Rat.cast_le.mp hl.1,Rat.cast_le.mp hu.2⟩
   unfold endpoints
-  cases ha : (search m I .selective).best with
+  cases ha : (search m I mode).best with
   | none =>
     cases hb : (search m I .whole).best with
     | none => rfl
     | some tb =>
-      obtain ⟨_,he,_⟩ := compare .whole .selective tb hb
+      obtain ⟨_,he,_⟩ := compare .whole mode tb hb
       rw [ha] at he
       contradiction
   | some ta =>
-    obtain ⟨tb,hb,l,u⟩ := compare .selective .whole ta ha
-    obtain ⟨tc,hc,l',u'⟩ := compare .whole .selective tb hb
+    obtain ⟨tb,hb,l,u⟩ := compare mode .whole ta ha
+    obtain ⟨tc,hc,l',u'⟩ := compare .whole mode tb hb
     cases Option.some.inj (ha.symm.trans hc)
     simp only [hb,le_antisymm l' l,le_antisymm u u']
 
 /-- Exact agreement of the returned words, including the encoding of zero. -/
-theorem selective_eq (m : Model n h k) (hi : low I ≤ high I) :
-    evaluate m I .selective = evaluate m I .whole := by
+theorem mode_eq (m : Model n h k) (hi : low I ≤ high I) (mode : Mode) :
+    evaluate m I mode = evaluate m I .whole := by
   simp only [evaluate,plan,Bind.bind,Pure.pure]
   cases factors (M := Id) m I with
   | some _ => rfl
-  | none => exact congrArg finish (funext (endpoints_eq m hi))
+  | none => exact congrArg finish (funext (fun q => endpoints_eq m hi q mode))
+
+theorem selective_eq (m : Model n h k) (hi : low I ≤ high I) :
+    evaluate m I .selective = evaluate m I .whole := mode_eq m hi .selective
+
+theorem affine_eq (m : Model n h k) (hi : low I ≤ high I) :
+    evaluate m I .affine = evaluate m I .selective :=
+  (mode_eq m hi .affine).trans (selective_eq m hi).symm
 
 theorem exact_candidates (hi : InputBox D I) (hm : Represents scale m θ t) (q : Coord n h k)
     (mode : Mode := .whole) :
