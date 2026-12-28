@@ -165,6 +165,17 @@ def subtree_cases():
     yield "siblings", net([(-1, 1)], [(1,)], [2], [(1,)]*4, [-2.25, -2.75, -2.5, -2],
                           [0]*4, 1, 0)
 
+    # The two copies of max(0,x) cancel before the first second-layer ReLU.
+    yield "shared_inputs", net([(-2, 2)], [(1,), (-1,), (1,)], [0]*3,
+                               [(1, 0, -1), (1, 1, 0)], [0.5, -1], [0, 0], 1, 0)
+    # Two active second neurons cancel in the residual. Every derivative
+    # is zero even though a third second neuron still crosses.
+    yield "shared_error", net([(-2, 2)], [(1,)], [0], [(1,)]*3, [1, 1, -1], [1, -1, 0], 0, 0)
+    # The residual depends on y alone. In the first delta the two
+    # opposite multiples of this variable residual cancel.
+    yield "shared_delta", net([(-1, 1)]*2, [(1, 0), (0, 1)], [2, 0],
+                              [(1, 0), (1, 0), (0, 1)], [1]*3, [1, -1, 1], 0, 0)
+
 
 def symmetric():
     """One skipped split removes eleven strict regions.
@@ -184,7 +195,7 @@ def symmetric():
 def check(mode):
     adaptive = mode != "exhaustive"
     prune = mode == "pruned"
-    selective = mode == "selective"
+    selective = mode in ("selective", "affine")
     subtree = mode == "subtree" or selective
     requests, answers = [], []
     for name, data in [*fixtures(), *(subtree_cases() if subtree else ())]:
@@ -226,6 +237,9 @@ def check(mode):
                         "across_layers": [12, 11],
                         "siblings": [27, 25],
                         "symmetric": [495, 100],
+                        "shared_inputs": [34, 18] if mode == "affine" else [36, 20],
+                        "shared_error": [12, 12] if mode == "affine" else [32, 31],
+                        "shared_delta": [38, 35] if mode == "affine" else [38, 38],
                     }
                     if name in expected_work:
                         assert work == expected_work[name], (name, work)
@@ -240,6 +254,10 @@ def check(mode):
                     assert stats == (2, 2, 1)
                 if name == "one_escape":
                     assert stats == (4, 3, 0)
+                if name == "shared_inputs":
+                    assert stats == ((2, 2, 1) if mode == "affine" else (4, 3, 0))
+                if name == "shared_error":
+                    assert stats == ((1, 1, 1) if mode == "affine" else (3, 2, 0))
                 if name == "no_seed":
                     assert stats == (2, 2, 0)
                 if name == "symmetric":
@@ -297,7 +315,7 @@ def check_plain():
     assert expected(data["cross_overflow"]) == ("2", "none")
     data.update(subtree_cases())
     names.extend(name for name, _ in subtree_cases())
-    for mode in ("--pruned", "--subtree", "--selective"):
+    for mode in ("--pruned", "--subtree", "--selective", "--affine"):
         rows = run([request(data[name]) for name in names], (mode,))
         for name, row in zip(names, rows, strict=True):
             assert row == expected(data[name])[1], (name, row)
@@ -305,6 +323,7 @@ def check_plain():
 
 
 if __name__ == "__main__":
+    check("affine")
     check("selective")
     check("subtree")
     check_plain()
