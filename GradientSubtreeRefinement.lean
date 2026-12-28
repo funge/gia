@@ -150,7 +150,7 @@ theorem sharedForward_inside (hi : low I ≤ high I) (hn : (region I fs).Nonempt
   have hu (l : Fin k) : Inside ((secondForms m z)[l].bounds ps) u[l] := by
     simp only [secondForms,u,get]
     exact combine_inside hi hn _ _ ha
-  simp only [v,sharedForward,get]
+  simp only [v,sharedForward,sharedData,get]
   exact ⟨hu,combine_inside hi hn _ _ (fun l => relu_inside hi hn _ (hu l))⟩
 
 private theorem mask_mono (h : Inside A B) (g : Inside C D)

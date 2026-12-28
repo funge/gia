@@ -176,6 +176,17 @@ def subtree_cases():
     yield "shared_delta", net([(-1, 1)]*2, [(1, 0), (0, 1)], [2, 0],
                               [(1, 0), (1, 0), (0, 1)], [1]*3, [1, -1, 1], 0, 0)
 
+    # On both sides of zero dv[0] = |x|(|x|-1). Both endpoint
+    # products vanish, but the interior minimum is -1/4.
+    yield "folded_product", net([(-1, 1)], [(-1,), (1,)], [0, 0],
+                                [(1, 1), (1, 1)], [0, -0.5], [1, 0], -1, 0)
+
+    # In the final rectangle x > 5/8, y < 1, earlier witnesses
+    # cover both x(x-1) and (x-5/8)(x-1). The cut y=1/4 is redundant.
+    yield "quadratic_skip", net([(0, 1), (0, 2)], [(1, 0), (0, 1)], [0, 0],
+                                [(1, 0), (0, 1), (0, -1), (1, 0)],
+                                [0, -0.25, 1, -0.625], [1, 0, 0, 0], -1, 0)
+
 
 def symmetric():
     """One skipped split removes eleven strict regions.
@@ -195,7 +206,8 @@ def symmetric():
 def check(mode):
     adaptive = mode != "exhaustive"
     prune = mode == "pruned"
-    selective = mode in ("selective", "affine")
+    shared = mode in ("affine", "quadratic")
+    selective = mode == "selective" or shared
     subtree = mode == "subtree" or selective
     requests, answers = [], []
     for name, data in [*fixtures(), *(subtree_cases() if subtree else ())]:
@@ -237,9 +249,11 @@ def check(mode):
                         "across_layers": [12, 11],
                         "siblings": [27, 25],
                         "symmetric": [495, 100],
-                        "shared_inputs": [34, 18] if mode == "affine" else [36, 20],
-                        "shared_error": [12, 12] if mode == "affine" else [32, 31],
-                        "shared_delta": [38, 35] if mode == "affine" else [38, 38],
+                        "folded_product": [34, 20] if mode == "quadratic" else [36, 28],
+                        "quadratic_skip": [35, 31] if mode == "quadratic" else [52, 48],
+                        "shared_inputs": [34, 18] if shared else [36, 20],
+                        "shared_error": [12, 12] if shared else [32, 31],
+                        "shared_delta": [38, 35] if shared else [38, 38],
                     }
                     if name in expected_work:
                         assert work == expected_work[name], (name, work)
@@ -255,9 +269,11 @@ def check(mode):
                 if name == "one_escape":
                     assert stats == (4, 3, 0)
                 if name == "shared_inputs":
-                    assert stats == ((2, 2, 1) if mode == "affine" else (4, 3, 0))
+                    assert stats == ((2, 2, 1) if shared else (4, 3, 0))
                 if name == "shared_error":
-                    assert stats == ((1, 1, 1) if mode == "affine" else (3, 2, 0))
+                    assert stats == ((1, 1, 1) if shared else (3, 2, 0))
+                if name == "quadratic_skip":
+                    assert stats == ((4, 4, 1) if mode == "quadratic" else (6, 5, 0))
                 if name == "no_seed":
                     assert stats == (2, 2, 0)
                 if name == "symmetric":
@@ -315,7 +331,7 @@ def check_plain():
     assert expected(data["cross_overflow"]) == ("2", "none")
     data.update(subtree_cases())
     names.extend(name for name, _ in subtree_cases())
-    for mode in ("--pruned", "--subtree", "--selective", "--affine"):
+    for mode in ("--pruned", "--subtree", "--selective", "--affine", "--quadratic"):
         rows = run([request(data[name]) for name in names], (mode,))
         for name, row in zip(names, rows, strict=True):
             assert row == expected(data[name])[1], (name, row)
@@ -323,6 +339,7 @@ def check_plain():
 
 
 if __name__ == "__main__":
+    check("quadratic")
     check("affine")
     check("selective")
     check("subtree")

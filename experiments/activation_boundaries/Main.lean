@@ -23,7 +23,7 @@ experimental driver because clipping can generate many diagonals. -/
 private def run (mode : String) (profile : Bool) (line : String) : Option String := do
   let adaptive := mode != ""
   let prune := mode == "--pruned"
-  let selective := mode == "--selective" || mode == "--affine"
+  let selective := mode == "--selective" || mode == "--affine" || mode == "--quadratic"
   let n::h::k::words ← ((line.trim.splitOn " ").filter (· != "")).mapM String.toNat? | none
   guard (n ≤ 2 && h+k ≤ (if adaptive then 24 else 4))
   let w0 := 2*n
@@ -41,7 +41,8 @@ private def run (mode : String) (profile : Bool) (line : String) : Option String
     (fun l => a[d0+l.val]!) (fun l => a[d0+k+l.val]!) a[c0]! a[c0+1]!
   let (tag, result) := if selective || mode == "--subtree" then
       let policy : GradientSubtree.Mode :=
-        if mode == "--affine" then .affine else if selective then .selective else .whole
+        if mode == "--quadratic" then .quadratic else if mode == "--affine" then .affine
+        else if selective then .selective else .whole
       if !profile then ("",GradientSubtree.evaluate m X policy)
       else
         let p := GradientSubtree.plan (M := Id) m X policy
@@ -67,9 +68,9 @@ private def run (mode : String) (profile : Bool) (line : String) : Option String
 def main (args : List String) : IO Unit := do
   let profile := args.length == 2 && args[1]? == some "--profile"
   let mode := args.head?.getD ""
-  let known := ["--adaptive","--pruned","--subtree","--selective","--affine"].contains mode
+  let known := ["--adaptive","--pruned","--subtree","--selective","--affine","--quadratic"].contains mode
   unless args.isEmpty || (known && (args.length == 1 || profile)) do
-    throw (IO.userError "expected [--adaptive|--pruned|--subtree|--selective|--affine [--profile]]")
+    throw (IO.userError "expected [--adaptive|--pruned|--subtree|--selective|--affine|--quadratic [--profile]]")
   let input ← IO.getStdin
   repeat
     let line ← input.getLine
