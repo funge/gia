@@ -1882,7 +1882,9 @@ regions depth first. The search can discard a crossing in **either**
 hidden layer before intersecting any segments with its plane. This
 saves both the geometry and the gradient computations below that node.
 
-Visit neurons in descending index order, taking the negative side first.
+Visit neurons in descending index order. The default takes the negative
+side first. [Branch ordering](#certified-branch-ordering) can change
+which child supplies the first witnesses.
 One-sided steps reuse the geometry. A zero-only preactivation has no
 strict child. At each completed, nonempty region, solve the affine
 products using the segment pruning above. Store the hull of these exact
@@ -2418,3 +2420,120 @@ quadratic on 95 of 96 and faster than affine on two. Saving quadratic
 checks helped compared with running all of them. The smaller number
 of exact searches usually did not pay for the extra screening compared
 with affine alone.
+
+## Certified branch ordering
+
+Consider the output weight derivative max(0, |x|−1) on [−2,3] in
+`one_escape`. Visiting x < 0 first witnesses [0,1]. The positive
+side can still improve the upper bound, so both halves are explored.
+Visiting x > 0 first witnesses [0,2]. Those endpoints cover the
+entire negative half, including the limit at x = −1. The search
+can now skip the cut at −1 before constructing either child. It
+visits two strict regions instead of four.
+
+### The guarantee
+
+A [`Priority`](GradientSubtree.lean) chooses the first side of a
+two-sided split that survived pruning. It can inspect the cutting
+plane, clipped points, remaining coordinates and current search
+state. The traversal stores that choice once, visits the chosen
+child, then visits its complement using the updated witnesses.
+Both children inherit the parent's live coordinates. A coordinate
+retired inside one child may still need solving in its sibling.
+
+The proof of `search_spec` routes each strict input to the child
+matching its sign. If that child ran first, the proof uses the
+second child's preservation of earlier enclosures. If the child ran
+second, its own coverage suffices. An empty child cannot contain a
+strict input. The existing proof for a pruned parent uses only
+certified bounds and witnesses. No accuracy assumption about the
+priority enters any of these arguments.
+
+For any two policies, on the same ordered input box and in each
+subtree pruning mode, Lean proves the following results.
+
+* `priority_endpoints_eq` gives identical rational endpoint lists
+  per coordinate, including the empty list for an empty strict domain.
+* `priority_eq` gives identical optional binary64 tables, including
+  overflow and the encoding of zero. The strict-domain derivative and
+  optimality guarantees in `binary64_subtree` apply to either order.
+
+This leaves the layer sequence and descending neuron order fixed.
+Stable boxes still use the direct sweep. The proof concerns the
+result of the search and gives no speed guarantee.
+
+### Choosing a policy
+
+The default still visits the inactive side first. Two optional flags
+work with `--subtree`, `--selective`, `--affine`, `--quadratic` and
+`--adaptive-pruning`. Place the flag after the mode and before
+`--profile`. With either flag, divided-box profiles append the number
+of expanded splits that visited the active side first. Earlier profile
+formats stay unchanged when the flag is absent.
+
+* `--active-first` prefers the active side at every split. This can
+  expose nonzero gradient blocks early.
+* `--active-seed` prefers the active side until the first complete
+  feasible region supplies a table. It then reverts to inactive-first
+  at subsequent splits. An infeasible path cannot trigger the switch.
+
+```sh
+lake build GradientSubtree
+lake env lean --run experiments/activation_boundaries/Main.lean -- --adaptive-pruning --active-first --profile
+lake env lean --run experiments/activation_boundaries/Main.lean -- --adaptive-pruning --active-seed --profile
+python3 experiments/activation_boundaries/check.py
+python3 experiments/activation_boundaries/compare_pruning.py
+```
+
+### Work and timing
+
+On the 90-request suite, all three orders with adaptive pruning matched
+the independent reference on 1,258 optimal endpoint pairs and seven
+expected unknowns. Each performed 16 direct sweeps.
+
+| Work on divided boxes | Inactive first | Active first | Active seed |
+| --- | ---: | ---: | ---: |
+| Strict regions visited out of 265 | 229 | 237 | 237 |
+| Expanded splits | 185 | 190 | 190 |
+| Active side first | 0 | 190 | 128 |
+| Subtrees skipped | 11 | 10 | 10 |
+| Coordinates arriving at leaves | 3,367 | 2,953 | 2,981 |
+| Exact region searches | 2,008 | 1,643 | 1,618 |
+
+Fewer exact searches can accompany more visited regions. On the
+ten-threshold `symmetric` case all three visit 11 regions and skip
+one subtree. Exact searches fall from 100 to 90 with active-first
+and to 54 with active seeding. In `quadratic_skip` reversing the
+order delays the witnesses needed to prune the last cut. The default
+visits four regions and runs 31 searches. Both alternatives visit
+six regions and run 41 and 37 searches respectively.
+
+The [comparison script](experiments/activation_boundaries/compare_pruning.py)
+holds adaptive pruning fixed while changing the order on both seeded
+families. The original 48 networks matched all 720 reference pairs
+and the additional 96 matched all 1,896.
+
+| Metric | Inactive first | Active first | Active seed |
+| --- | ---: | ---: | ---: |
+| Exact searches on 48 networks | 1,402 | 1,104 | 1,121 |
+| Exact searches on 96 networks | 4,960 | 3,952 | 4,019 |
+| Time on 48 networks (s) | 1.96 | 1.68 | 1.70 |
+| Time on 96 networks (s) | 13.12 | 11.40 | 11.61 |
+| Time on quadratic_skip (ms) | 68.7 | 98.4 | 88.3 |
+| Time on symmetric (ms) | 281.2 | 271.5 | 182.2 |
+
+Across the 144 networks, active-first reduced exact searches on 109,
+tied on 18 and increased them on 17. It ran faster on 111. Active
+seeding ran faster on 110. Times use the arm64 Lean interpreter,
+one warm-up per order and the median of three timed runs in rotating
+order in a single process. Family times sum the individual medians.
+They include parsing and formatting and exclude startup. Other checks
+were running concurrently, so the timings are illustrative.
+
+A separate paired run compared the cheaper affine screen using the
+same method. Across 144 networks the sums of per-case medians were
+11.95 s for affine with inactive-first, 10.41 s for affine with
+active-first and 10.94 s for adaptive pruning with active-first.
+Affine with active-first beat its inactive-first counterpart on 114
+networks and adaptive pruning with active-first on 121. Absolute times
+vary between runs, so compare configurations within the same run.

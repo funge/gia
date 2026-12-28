@@ -202,9 +202,14 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   let I : Box Int 1 := fun _ => ⟨-scale,scale⟩
   let b := search m I .quadratic
   let c := search m I .adaptive
+  -- The seed policy switches back to inactive-first after the first leaf.
+  let d := search m I .adaptive activeFirst
+  let e := search m I .adaptive activeSeed
   old.lo == -unit && new.lo*4 == -unit && new.hi == 0 &&
     (b.requested,b.solved) == (34,20) &&
-    (c.requested,c.solved,c.work.eligible,c.work.tried,c.work.retired) == (34,20,13,7,7)
+    (c.requested,c.solved,c.work.eligible,c.work.tried,c.work.retired) == (34,20,13,7,7) &&
+    (d.splits,d.activeLeads,d.solved) == (3,3,20) &&
+    (e.splits,e.activeLeads,e.solved) == (3,2,19)
 
 -- After x=5/8 and y=1, a subtree still straddles y=1/4.
 -- Retiring the remaining products skips both children at once.
@@ -217,9 +222,38 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   let a := search m I .affine
   let b := search m I .quadratic
   let c := search m I .adaptive
-  (a.leaves,a.skipped,a.solved) == (6,0,48) &&
+  -- In reverse order, those witnesses arrive too late to skip the cut.
+  let d := search m I .adaptive activeFirst
+  (d.leaves,d.skipped,d.solved) == (6,0,41) &&
+    (a.leaves,a.skipped,a.solved) == (6,0,48) &&
     (b.leaves,b.skipped,b.solved) == (4,1,31) &&
     (c.leaves,c.skipped,c.solved,c.work.eligible,c.work.tried,c.work.retired) == (4,1,31,16,10,7)
+
+-- On [-2,3] the positive side already witnesses the entire range
+-- [0,2] of max(0,|x|-1). Reverse the first split and the crossing
+-- at -1 can be pruned before constructing either of its children.
+#guard
+  let m : Model 1 2 1 :=
+    ⟨fun j _ => if j == 0 then -scale else scale,fun _ => 0,
+     fun _ _ => scale,fun _ => -scale,fun _ => 0,scale⟩
+  let I : Box Int 1 := fun _ => ⟨-2*scale,3*scale⟩
+  let a := search m I .adaptive
+  let b := search m I .adaptive activeFirst
+  (a.leaves,a.splits,a.skipped,a.activeLeads) == (4,3,0,0) &&
+    (b.leaves,b.splits,b.skipped,b.activeLeads) == (2,2,1,2) &&
+    (evaluate m I .adaptive activeFirst).any fun bs =>
+      bs[7]?.any fun v => v.lo == 0 && v.hi == 0x4000000000000000
+
+-- The first active child has a pinned second preactivation, hence
+-- no strict leaf. Keep preferring active children until a table exists.
+#guard
+  let m : Model 1 3 1 :=
+    ⟨fun j _ => if j == 2 then scale else -scale,
+     fun j => if j == 0 then -scale else 0,
+     fun _ j => if j == 1 then scale else 0,fun _ => 0,fun _ => 0,scale⟩
+  let b := search m (fun _ => ⟨-2*scale,2*scale⟩) .adaptive activeSeed
+  (b.leaves,b.splits,b.activeLeads) == (2,2,2) && b.best.isSome &&
+    (evaluate m (fun _ => ⟨0,2*scale⟩) .adaptive activeSeed).isNone
 
 theorem first_leaf {n h k : ℕ} (m : Model n h k) (ps : List (GradientClip.Point n)) :
     screen .selective true m ps {} full = full := rfl

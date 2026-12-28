@@ -20,7 +20,8 @@ private def profiled {n h k : ℕ} (cs : List (Cell n h k)) :=
 
 /-- Small reference requests in decimal binary64 words. Bound only the
 experimental driver because clipping can generate many diagonals. -/
-private def run (mode : String) (profile : Bool) (line : String) : Option String := do
+private def run (mode : String) (profile : Bool) (line : String)
+    (order : String := "") : Option String := do
   let adaptive := mode != ""
   let prune := mode == "--pruned"
   let choose := mode == "--adaptive-pruning"
@@ -45,15 +46,21 @@ private def run (mode : String) (profile : Bool) (line : String) : Option String
         if choose then .adaptive else if mode == "--quadratic" then .quadratic
         else if mode == "--affine" then .affine
         else if selective then .selective else .whole
-      if !profile then ("",GradientSubtree.evaluate m X policy)
+      let priority : GradientSubtree.Priority n h k :=
+        if order == "--active-first" then GradientSubtree.activeFirst
+        else if order == "--active-seed" then GradientSubtree.activeSeed
+        else GradientSubtree.inactiveFirst
+      if !profile then ("",GradientSubtree.evaluate m X policy priority)
       else
-        let p := GradientSubtree.plan (M := Id) m X policy
+        let p := GradientSubtree.plan (M := Id) m X policy priority
         let tag := match p with
           | .stable _ => "stable"
           | .divided b =>
             let counts := s!"{b.leaves}:{b.splits}:{b.skipped}"
             let jobs := if selective then counts ++ s!":{b.requested}:{b.solved}" else counts
-            if choose then jobs ++ s!":{b.work.eligible}:{b.work.tried}:{b.work.retired}" else jobs
+            let stats := if choose then jobs ++ s!":{b.work.eligible}:{b.work.tried}:{b.work.retired}"
+              else jobs
+            if order.isEmpty then stats else stats ++ s!":{b.activeLeads}"
         (tag,finish (GradientSubtree.source X p))
     else if prune && !profile then ("",GradientPruning.evaluate m X)
     else if adaptive then
@@ -69,14 +76,17 @@ private def run (mode : String) (profile : Bool) (line : String) : Option String
   return if profile then tag ++ " " ++ pairs else pairs
 
 def main (args : List String) : IO Unit := do
-  let profile := args.length == 2 && args[1]? == some "--profile"
   let mode := args.head?.getD ""
-  let known := ["--adaptive","--pruned","--subtree","--selective","--affine","--quadratic",
-    "--adaptive-pruning"].contains mode
-  unless args.isEmpty || (known && (args.length == 1 || profile)) do
-    throw (IO.userError "expected [--adaptive|--pruned|--subtree|--selective|--affine|--quadratic|--adaptive-pruning [--profile]]")
+  let subtree := ["--subtree","--selective","--affine","--quadratic","--adaptive-pruning"].contains mode
+  let known := subtree || mode == "--adaptive" || mode == "--pruned"
+  let order := if subtree && ["--active-first","--active-seed"].contains (args[1]?.getD "")
+    then args[1]?.getD "" else ""
+  let rest := args.drop (if order.isEmpty then 1 else 2)
+  let profile := rest == ["--profile"]
+  unless args.isEmpty || (known && (rest.isEmpty || profile)) do
+    throw (IO.userError "expected a mode, optional --active-first or --active-seed for subtree modes, then optional --profile")
   let input ← IO.getStdin
   repeat
     let line ← input.getLine
     if line.isEmpty then break
-    IO.println ((run mode profile line).getD (if profile then "invalid none" else "none"))
+    IO.println ((run mode profile line order).getD (if profile then "invalid none" else "none"))
