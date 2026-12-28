@@ -1022,7 +1022,7 @@ private def boxPlan {n h k : Nat} (ops : DirectedGradient.Engine Float IO) (tol 
 
 inductive Request where
   | forward | backprop | batchSum | batchMean | twoHidden | refine | uniformCount | adaptive | certify
-  | box | guidedBox | interiorBox | affineBox | jointBox | quadraticBox | lowRankBox | witnessBox | optimalBox | rationalBox
+  | box | guidedBox | interiorBox | affineBox | jointBox | quadraticBox | lowRankBox | witnessBox | optimalBox | rationalBox | completeBox
   deriving BEq
 
 private def Request.interior (r : Request) : Bool :=
@@ -1126,7 +1126,7 @@ def serve (request : Request) : IO Unit := do
   let withTolerance := request == .certify || isBox
   let profile := request == .adaptive || request == .uniformCount || withTolerance
   let refining := request == .refine || profile
-  let deep := request == .twoHidden || refining
+  let deep := request == .twoHidden || request == .completeBox || refining
   let gradients := request != .forward
   let batched := request == .batchSum || request == .batchMean
   let input ← IO.getStdin
@@ -1183,7 +1183,15 @@ def serve (request : Request) : IO Unit := do
       let U := fun (l : Fin size) (j : Fin h) => a[u0+l.val*h+j.val]!
       let d := fun (l : Fin size) => a[d0+l.val]!
       let V := fun (l : Fin size) => a[d0+size+l.val]!
-      if isBox then do
+      if request == .completeBox then do
+        if (t 0).isFinite && validBox (X 0) && validLayer W b && validParams U d V c then
+          let bits := fun x : Float => x.toBits.toNat
+          let model := GradientOptimal.model bits W b U d V c (t 0)
+          let r ← GradientRational.direct model (GradientOptimal.box bits (X 0))
+          let word := fun raw => Float.ofBits (UInt64.ofNat raw)
+          pure (r.map fun ps => ps.map fun p => (⟨word p.lo,word p.hi⟩ : Bounds Float))
+        else pure none
+      else if isBox then do
         let some (tol,flags) := certify | throw (IO.userError "missing box tolerance")
         let some count := counter | throw (IO.userError "missing box counter")
         boxGradient request depth count tol flags optimalFlags W b U d V c (X 0) (t 0)
@@ -1220,6 +1228,7 @@ def serve (request : Request) : IO Unit := do
       | .box => "BOX"
       | .guidedBox => "GUIDED_BOX"
       | .optimalBox => "OPTIMAL_BOX"
+      | .completeBox => "COMPLETE_BOX"
       | .rationalBox => "RATIONAL_BOX"
       | .witnessBox => "WITNESS_BOX"
       | .lowRankBox => "LOW_RANK_BOX"
@@ -1246,6 +1255,7 @@ def main (args : List String) : IO Unit := do
   if args == ["--dot"] then DotNative.serve
   else if args == ["--relu"] then ReluNative.serve .forward
   else if args == ["--backprop"] then ReluNative.serve .backprop
+  else if args == ["--box-complete"] then ReluNative.serve .completeBox
   else if args == ["--box-rational"] then ReluNative.serve .rationalBox
   else if args == ["--box-optimal"] then ReluNative.serve .optimalBox
   else if args == ["--box-witness"] then ReluNative.serve .witnessBox

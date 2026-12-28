@@ -32,17 +32,17 @@ private theorem times_val (w : Int) (a : Factor n) : val (times w a) x = w * val
   simp only [val,slope,times,get,predict,IntervalDotProduct.dot,Int.cast_mul,
     mul_add,Finset.mul_sum,mul_assoc]
 
-private theorem linear_val (w : Fin h → Int) (c : Int) (a : Fin h → Factor n) :
+theorem linear_val (w : Fin h → Int) (c : Int) (a : Fin h → Factor n) :
     val (linear w c a) x = (∑ j, (w j:ℝ) * val (a j) x) + c := by
   simp only [val,slope,linear,get,predict,IntervalDotProduct.dot,Int.cast_add,dot_eq,
     mul_add,Finset.sum_add_distrib,Finset.mul_sum,Finset.sum_mul,mul_assoc,add_assoc]
   rw [Finset.sum_comm]
 
-private theorem corner_val (a : Factor n) (f : Fin n → Bool) :
+theorem corner_val (a : Factor n) (f : Fin n → Bool) :
     (atCorner I a f : ℝ) = val a (fun j => if f j then high I j else low I j) := by
   simp [atCorner,dot_eq,val,slope,predict,IntervalDotProduct.dot,high,low]
 
-private theorem bounds (a : Factor n) (hx : x ∈ Set.Icc (low I) (high I)) :
+theorem bounds (a : Factor n) (hx : x ∈ Set.Icc (low I) (high I)) :
     (atCorner I a (fun i => decide (a.change[i] < 0)):ℝ) ≤ val a x ∧
     val a x ≤ (atCorner I a (fun i => decide (0 < a.change[i])):ℝ) := by
   rw [corner_val,corner_val]
@@ -55,7 +55,7 @@ private theorem bounds (a : Factor n) (hx : x ∈ Set.Icc (low I) (high I)) :
     · exact mul_le_mul_of_nonneg_left (hx.2 i) (by exact_mod_cast le_of_lt ‹_›)
     · exact mul_le_mul_of_nonpos_left (hx.1 i) (by exact_mod_cast le_of_not_gt ‹_›)
 
-private theorem active {a : Factor n} {b : Bool × Factor n} {r s : ℝ}
+theorem active {a : Factor n} {b : Bool × Factor n} {r s : ℝ}
     (hx : x ∈ Set.Icc (low I) (high I)) (hs : 0 < s) (he : val a x = r*s)
     (ha : activate I a = some b) :
     (b.1 = true ↔ 0 < r) ∧ val b.2 x = relu r*s := by
@@ -74,6 +74,33 @@ private theorem active {a : Factor n} {b : Bool × Factor n} {r s : ℝ}
   simp [const_val,relu,max_eq_left hr.le,hr.le]
 
 variable {p : ReluTwoHidden.Params n h k} {t : ℝ} {m : Model n h k}
+
+theorem first_val (hm : Represents scale m p t) {y : Vec n} (hy : ∀ i, x i = y i*scale)
+    (j : Fin h) :
+    val ⟨m.b j*scale,Vector.ofFn (m.W j)⟩ x =
+      ReluTwoHidden.firstPreactivation p y j * (scale:ℝ)^2 := by
+    simp only [val,slope,get,predict,IntervalDotProduct.dot,ReluTwoHidden.firstPreactivation,
+      Int.cast_mul,hm.weights,hm.biases,hy,add_mul,Finset.sum_mul]
+    congr 1
+    · apply Finset.sum_congr rfl
+      intros
+      ring
+    · ring
+
+theorem second_val (hm : Represents scale m p t) {y : Vec n}
+    {a : Fin h → Bool × Factor n}
+    (ha : ∀ j, val (a j).2 x = ReluTwoHidden.firstActivation p y j * (scale:ℝ)^2)
+    (l : Fin k) :
+    val (linear (m.U l) (m.d l*scale^2) fun j => (a j).2) x =
+      ReluTwoHidden.secondPreactivation p y l * (scale:ℝ)^3 := by
+    simp only [linear_val,Int.cast_mul,Int.cast_pow,hm.second,hm.offsets,ha,
+      ReluTwoHidden.secondPreactivation,ReluBackprop.preactivation,predict,IntervalDotProduct.dot,
+      add_mul,Finset.sum_mul]
+    congr 1
+    · apply Finset.sum_congr rfl
+      intros
+      ring
+    · ring
 
 /-- Uniformly over the box, the scaled coefficient is a product of
 two *fixed* affine forms on the same input. -/
@@ -100,24 +127,11 @@ theorem factors_sound (hm : Represents scale m p t)
   have first (j) : ((a j).1 = true ↔ 0 < ReluTwoHidden.firstPreactivation p y j) ∧
       val (a j).2 x = A j * S^2 := by
     refine active hx (pow_pos scale_pos 2) ?_ (DirectedRelu.collect_sound ha j)
-    simp only [val,slope,get,predict,IntervalDotProduct.dot,ReluTwoHidden.firstPreactivation,
-      Int.cast_mul,hm.weights,hm.biases,hy,S,add_mul,Finset.sum_mul]
-    congr 1
-    · apply Finset.sum_congr rfl
-      intros
-      ring
-    · ring
+    exact first_val hm hy j
   have second (l) : ((b l).1 = true ↔ 0 < z l) ∧
       val (b l).2 x = relu (z l) * S^3 := by
     refine active hx (pow_pos scale_pos 3) ?_ (DirectedRelu.collect_sound hb l)
-    simp only [linear_val,Int.cast_mul,Int.cast_pow,hm.second,hm.offsets,fun j => (first j).2,
-      z,ReluTwoHidden.secondPreactivation,ReluBackprop.preactivation,predict,IntervalDotProduct.dot,
-      add_mul,Finset.sum_mul,A,S]
-    congr 1
-    · apply Finset.sum_congr rfl
-      intros
-      ring
-    · ring
+    exact second_val hm (fun j => (first j).2) l
   have he : val e x = E*S^4 := by
     have eq : E = (∑ l, p.2.2.2.1 l * relu (z l)) + (p.2.2.2.2 - t) := by
       simp only [E,ReluTwoHidden.predict,ReluBackprop.predict,predict,IntervalDotProduct.dot,
