@@ -158,6 +158,13 @@ def subtree_cases():
         yield name, net([(-2, right)], [(-1,), (1,)], [0, 0], [(1, 1)], [-1], [0], 1, 0)
     yield "no_seed", net([(-2, 2)], [(1,), (1,)], [-1, 0], [(0, 1)], [0], [0], 1, 0)
 
+    # The first-layer cut leaves one output live into the second layer.
+    yield "across_layers", net([(-2, 2)], [(1,), (1,)], [-1, 0], [(0, 1)], [-0.5], [0], 1, 0)
+    # The output for threshold 3/4 is retired inside (0,1/2) but
+    # must be live again in the sibling that attains its maximum.
+    yield "siblings", net([(-1, 1)], [(1,)], [2], [(1,)]*4, [-2.25, -2.75, -2.5, -2],
+                          [0]*4, 1, 0)
+
 
 def symmetric():
     """One skipped split removes eleven strict regions.
@@ -177,7 +184,8 @@ def symmetric():
 def check(mode):
     adaptive = mode != "exhaustive"
     prune = mode == "pruned"
-    subtree = mode == "subtree"
+    selective = mode == "selective"
+    subtree = mode == "subtree" or selective
     requests, answers = [], []
     for name, data in [*fixtures(), *(subtree_cases() if subtree else ())]:
         tag, pairs = expected(data)
@@ -198,12 +206,31 @@ def check(mode):
         rows = [row for batch in pool.map(lambda bs: run(bs, args), batches) for row in batch]
     pairs = unknowns = stable = regions = 0
     leaves = splits = pruned = 0
+    capacity = requested = executed = 0
     jobs = skipped = possible = tested = solved = 0
     for line, (name, answer), got in zip(requests, answers, rows, strict=True):
         if subtree:
             tag, output = got.split()
             if tag not in ("invalid", "stable"):
-                visited, expanded, removed = map(int, tag.split(":"))
+                visited, expanded, removed, *work = map(int, tag.split(":"))
+                if selective:
+                    incoming, ran = work
+                    n, h, k = map(int, line.split()[:3])
+                    size = h*(n+1) + k*(h+2) + 1
+                    assert (size if visited else 0) <= ran <= incoming <= size*visited
+                    capacity += size*visited
+                    requested += incoming
+                    executed += ran
+                    expected_work = {
+                        "one_escape": [20, 11],
+                        "across_layers": [12, 11],
+                        "siblings": [27, 25],
+                        "symmetric": [495, 100],
+                    }
+                    if name in expected_work:
+                        assert work == expected_work[name], (name, work)
+                else:
+                    assert not work
                 count = int(answer.split()[0])
                 assert visited <= count and visited + removed <= expanded + 1
                 if not removed:
@@ -253,6 +280,9 @@ def check(mode):
     if subtree:
         print(f"PASS {stable} direct sweeps, visited {leaves}/{regions} strict regions, "
               f"expanded {splits} splits, pruned {pruned} subtrees")
+        if selective:
+            print(f"Of {capacity} coordinates in visited regions, {requested} reached leaves "
+                  f"and {executed} required exact search")
     elif adaptive:
         print(f"PASS {stable} direct sweeps, {regions} strict regions from subdivision")
 
@@ -266,8 +296,8 @@ def check_plain():
              "cross_overflow", "reversed", "nan"]
     assert expected(data["cross_overflow"]) == ("2", "none")
     data.update(subtree_cases())
-    names.extend(["first_split", "second_split", "one_escape", "no_seed"])
-    for mode in ("--pruned", "--subtree"):
+    names.extend(name for name, _ in subtree_cases())
+    for mode in ("--pruned", "--subtree", "--selective"):
         rows = run([request(data[name]) for name in names], (mode,))
         for name, row in zip(names, rows, strict=True):
             assert row == expected(data[name])[1], (name, row)
@@ -275,6 +305,7 @@ def check_plain():
 
 
 if __name__ == "__main__":
+    check("selective")
     check("subtree")
     check_plain()
     check("pruned")
