@@ -231,6 +231,9 @@ intervals remain tight over all strict inputs.
 The [depth-first evaluator](GRADIENT_WIDTH.md#pruning-during-activation-region-construction)
 can also skip both children of a crossing in either layer before
 clipping them, when earlier witnesses cover every gradient coordinate.
+[Coordinate-selective pruning](GRADIENT_WIDTH.md#coordinate-selective-subtree-pruning)
+can retire individual derivatives while continuing to search for the
+others. Lean proves both modes return identical binary64 words.
 
 ### Proved examples
 

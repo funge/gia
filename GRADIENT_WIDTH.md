@@ -1978,3 +1978,105 @@ can be discarded, the extra interval pass can cost time. Depth-first
 search also seeds the segment solver separately in each leaf, whereas
 `--pruned` can use the vertices of every region before any segment
 solve. Neither traversal is uniformly faster.
+
+## Coordinate-selective subtree pruning
+
+A subtree can be useful for one derivative and redundant for all the
+others. The `--selective` mode of [GradientSubtree](GradientSubtree.lean)
+passes a Boolean mask of unresolved gradient coordinates through both
+hidden layers. These flags are separate from the neurons' activation
+signs. The original `--subtree` mode remains the default in Lean.
+
+The first feasible leaf initializes every coordinate. At each later
+two-sided split, compare the current rational bound for each live
+coordinate with its witnessed range. Retire the coordinate if the
+range contains the bound, including equality. Skip the entire subtree
+if that leaves no live coordinates. Otherwise pass the reduced mask to
+both children. The second child gets the improved witnesses from the
+first child, but retains its own copy of the parent's mask. A narrower
+region can justify dropping a coordinate that its sibling still needs.
+
+A final test at a completed leaf can use the smaller clipped region and
+the latest witnesses. The solver evaluates the affine products only for
+coordinates that survive. Other coordinates carry their previous bounds
+forward. The interval pass still computes shared intermediate quantities
+and the table still has one entry per parameter.
+
+### Why the returned words agree
+
+- `screen_subset` proves that a retired coordinate stays retired along
+  the current path. `screen_sound` proves that the previous witnesses
+  cover every consistent strict completion for that coordinate.
+- `search_spec` proves coverage and witness provenance for both modes.
+  The induction requires each subtree to cover its incoming coordinates
+  and preserve every previously covered value.
+- `endpoints_eq` proves equality of the rational endpoint lists. Each
+  mode covers the other's witnesses because a closed interval covering
+  all strict inputs also covers their one-sided limits.
+- `selective_eq` proves identical optional tables of binary64 words for
+  every ordered input box and integer model. This includes the encoding
+  of zero and agreement on `none`. The same `binary64_subtree` theorem
+  gives optimality under the decoding, strict-domain and finite-range
+  hypotheses in either mode.
+
+### Where the work goes
+
+Consider the earlier example with |x| on [−2, 3]. The negative side
+already settles eight of the nine coordinates. Only the derivative of
+the output weight can exceed its previous upper bound of 1. The positive
+side still needs subdivision at x = 1. Passing just that one coordinate
+to both children reduces the possible 36 searches across four regions
+to 20. The final leaf checks leave 11 searches and the correct upper
+bound of 2.
+
+The [Lean fixtures](tests/GradientSubtree.lean) also check a mask
+carried from the first layer into the second and a sibling that must
+recover its parent's live coordinate. In the latter case, the output
+derivative max(0, x − 3/4) vanishes throughout (0, 1/2). Dropping it
+globally would miss its maximum of 1/4 at x = 1.
+
+```sh
+lake build GradientSubtree
+lake env lean --run experiments/activation_boundaries/Main.lean -- --selective --profile
+python3 experiments/activation_boundaries/check.py
+```
+
+The divided profile is `leaves:splits:skipped:requested:solved`.
+The first three counts have the same meaning as for `--subtree`.
+The final two count coordinates arriving at leaves and those sent to
+the exact region solver after the last check. A region search can
+itself skip segments, so these counts differ from the quadratic solve
+counts in `--pruned`.
+
+Across 85 requests the independent check matched 1,174 endpoint pairs
+and seven expected unknowns. The selective traversal visited 220 of 246
+strict regions. Among the 3,812 possible coordinate searches in visited
+regions, 3,284 reached the leaves and 2,169 needed exact search. This
+saved 528 searches at internal nodes and another 1,115 at leaves,
+a reduction of 43.1% in total.
+
+| Fixture | Whole subtree ms | Selective ms |
+| --- | ---: | ---: |
+| seed1 | 50.4 | 24.9 |
+| seed8 | 76.8 | 32.6 |
+| seed14 | 19.8 | 19.4 |
+| seed45 | 18.6 | 19.1 |
+| oblique | 13.4 | 10.7 |
+| one_escape | 11.2 | 5.3 |
+| across_layers | 10.1 | 5.7 |
+| siblings | 35.3 | 17.5 |
+| symmetric | 915.9 | 207.2 |
+
+These paired arm64 Lean interpreter measurements use the same driver,
+without profiling, and include parsing and formatting. Each time is
+the median of three runs after a warm-up with alternating order, while
+other checks were running. All returned words agreed. On `symmetric`,
+both modes visited eleven leaves. Only 100 of 495 coordinate searches
+were needed in selective mode. The mask and interval tests can cost
+more than they save when whole-subtree pruning already removes most
+of the work.
+
+In a separate paired run over all 48 seeded networks with the same
+timing method, selective pruning was faster on 39. The median per-case
+speedup was 1.24×. Summing the individual medians gave 2.32 seconds
+for whole-subtree pruning and 1.74 seconds for selective pruning.
