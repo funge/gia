@@ -248,6 +248,11 @@ is unchanged.
 uses the overlap with earlier witnesses to decide when to pay for a
 quadratic bound. Skipping that check keeps the coordinate live for
 further search. Lean proves agreement with the full quadratic mode.
+[Certified branch ordering](GRADIENT_WIDTH.md#certified-branch-ordering)
+allows the search to visit the active side first, either throughout
+the traversal or until it finds its first feasible region. Lean proves
+that every sibling order yields identical exact endpoints and binary64
+results on ordered boxes.
 
 ### Proved examples
 

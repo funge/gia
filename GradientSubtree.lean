@@ -50,6 +50,7 @@ structure State (n h k : ℕ) where
   best : Option (Table n h k) := none
   leaves : ℕ := 0
   splits : ℕ := 0
+  activeLeads : ℕ := 0
   skipped : ℕ := 0
   requested : ℕ := 0
   solved : ℕ := 0
@@ -194,29 +195,51 @@ abbrev Visit (n h k r : ℕ) :=
 def nonempty (visit : Visit n h k r) (u : Fin r → Bool) (ps : List (Point n))
     (live : Mask n h k) (b : State n h k) := if ps.isEmpty then b else visit u ps live b
 
+/-- A priority chooses just one bit at a surviving two-sided split.
+It may inspect the cut, parent geometry, remaining jobs and incumbent.
+It cannot supply bounds, change the mask or discard the other side. -/
+abbrev Priority (n h k : ℕ) :=
+  Factor n → List (Point n) → Mask n h k → State n h k → Bool
+
+def inactiveFirst : Priority n h k := fun _ _ _ _ => false
+
+/-- Try the active side first to expose nonzero derivative blocks early. -/
+def activeFirst : Priority n h k := fun _ _ _ _ => true
+
+/-- Prefer active branches until a feasible strict region has actually
+supplied witnesses. An infeasible path does not end this preference. -/
+def activeSeed : Priority n h k := fun _ _ _ b => b.best.isNone
+
 /-- Test a genuine split before clipping either child. One-sided
 steps keep the same geometry and need no interval pass. -/
-def branch (mode : Mode) (m : Model n h k) (a : Factor n) (visit : Visit n h k (r+1))
+def branch (priority : Priority n h k) (mode : Mode) (m : Model n h k)
+    (a : Factor n) (visit : Visit n h k (r+1))
     (u : Fin r → Bool) (ps : List (Point n)) (live : Mask n h k) (b : State n h k) : State n h k :=
   let both := ps.any (fun p => decide (0 < GradientClip.eval a p)) &&
     ps.any (fun p => decide (GradientClip.eval a p < 0))
   let (todo,work) := screenPass mode both m ps b live
   if both && !(GradientOptimal.coordinates n h k).any todo.get then {b with work := work, skipped := b.skipped+1}
   else
-    let start := {b with work := work, splits := b.splits + if both then 1 else 0}
-    let left := nonempty visit (Fin.cons false u) (advance (signed false a) ps) todo start
-    nonempty visit (Fin.cons true u) (advance (signed true a) ps) todo left
+    let lead := both && priority a ps todo b
+    let start := {b with
+      work := work
+      splits := b.splits + if both then 1 else 0
+      activeLeads := b.activeLeads + if lead then 1 else 0}
+    let mid := nonempty visit (Fin.cons lead u) (advance (signed lead a) ps) todo start
+    nonempty visit (Fin.cons (!lead) u) (advance (signed (!lead) a) ps) todo mid
 
-/-- Pass the rest of the traversal as a continuation so the left
-subtree's exact witnesses are available before building the right. -/
-def explore (mode : Mode) (m : Model n h k) : {r : ℕ} → (Fin r → Factor n) → Visit n h k r →
+/-- The first child's exact witnesses are available before constructing
+the second child. Both inherit the same parent mask. -/
+def explore (priority : Priority n h k) (mode : Mode) (m : Model n h k) :
+    {r : ℕ} → (Fin r → Factor n) → Visit n h k r →
     List (Point n) → Mask n h k → State n h k → State n h k
   | 0, _, visit, ps, live, b => nonempty visit (fun _ => false) ps live b
   | r+1, a, visit, ps, live, b =>
-    explore mode m (r := r) (fun i => a i.succ) (branch mode m (a 0) visit) ps live b
+    explore priority mode m (r := r) (fun i => a i.succ) (branch priority mode m (a 0) visit) ps live b
 
-def search (m : Model n h k) (I : Box Int n) (mode : Mode := .whole) : State n h k :=
-  explore mode m (first m) (fun u ps live b => explore mode m (GradientSubdivision.next m u)
+def search (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
+    (priority : Priority n h k := inactiveFirst) : State n h k :=
+  explore priority mode m (first m) (fun u ps live b => explore priority mode m (GradientSubdivision.next m u)
     (fun v => recordLeaf mode m (u,v)) ps live b) (points I []) full {}
 
 variable {mode : Mode} {live : Mask n h k} {test : Bool} {b c d : State n h k} {fs : List (Factor n)}
@@ -431,12 +454,13 @@ private theorem run_child {a : Fin r → Factor n} {visit : Visit n h k r}
   obtain ⟨step,h⟩ := hv u live b hb hn
   exact ⟨step,fun s x hp hu _ => h s x hp hu⟩
 
-private theorem explore_spec (mode : Mode) (a : Fin r → Factor n) (visit : Visit n h k r)
+private theorem explore_spec (priority : Priority n h k) (mode : Mode)
+    (a : Fin r → Factor n) (visit : Visit n h k r)
     (P : Pattern h k → Vec n → Prop) (route : Pattern h k → Fin r → Bool)
     (hp : ∀ s x, P s x → x ∈ region I (planes m s) ∧
       x ∈ region I (constraints a (route s) ++ fs))
     (hv : Ready m I fs a visit P route) (hb : Valid m I b) :
-    let out := explore mode m a visit (points I fs) live b
+    let out := explore priority mode m a visit (points I fs) live b
     Step m I b out ∧ ∀ s x, P s x → CoveredOn live m out s x := by
   induction r with
   | zero =>
@@ -484,14 +508,16 @@ private theorem explore_spec (mode : Mode) (a : Fin r → Factor n) (visit : Vis
       rw [Bool.and_eq_true] at stop
       have no : (!(GradientOptimal.coordinates n h k).any todo.get) = true := stop.2
       simp [yes] at no
+    let lead := both && priority (a 0) qs todo c
     let start := {c with
-      work := (screenPass mode both m qs c active).2,
-      splits := c.splits + if both then 1 else 0}
+      work := (screenPass mode both m qs c active).2
+      splits := c.splits + if both then 1 else 0
+      activeLeads := c.activeLeads + if lead then 1 else 0}
     have init : Step m I c start := .keep hc rfl
-    have left := run_child (live := todo) hv init.valid (Fin.cons false u)
-    have right := run_child (live := todo) hv left.1.valid (Fin.cons true u)
-    simp only [cons,List.cons_append,points] at left right
-    have step := init.trans (left.1.trans right.1)
+    have early := run_child (live := todo) hv init.valid (Fin.cons lead u)
+    have late := run_child (live := todo) hv early.1.valid (Fin.cons (!lead) u)
+    simp only [cons,List.cons_append,points] at early late
+    have step := init.trans (early.1.trans late.1)
     refine ⟨step,?_⟩
     intro s x hs hu q hq
     by_cases keep : todo.get q = true
@@ -499,20 +525,23 @@ private theorem explore_spec (mode : Mode) (a : Fin r → Factor n) (visit : Vis
     have eq : route s = Fin.cons (route s 0) u := by rw [← hu]; exact (Fin.cons_self_tail _).symm
     have hx := support (hp s x hs).2
     rw [eq,cons,List.cons_append,points] at hx
-    cases he : route s 0 <;> rw [he] at eq hx
-    · exact right.1.grows q _ (left.2 s x hs eq hx q keep)
-    exact right.2 s x hs eq hx q keep
+    by_cases he : route s 0 = lead
+    · rw [he] at eq hx
+      exact late.1.grows q _ (early.2 s x hs eq hx q keep)
+    rw [Bool.eq_not_of_ne he] at eq hx
+    exact late.2 s x hs eq hx q keep
 
 /-- Every retained endpoint comes from a complete feasible pattern.
 Every strict input is covered, including those below skipped nodes. -/
-theorem search_spec (m : Model n h k) (I : Box Int n) (mode : Mode := .whole) :
-    Valid m I (search m I mode) ∧
-    ∀ s x, x ∈ region I (planes m s) → Covered m (search m I mode) s x := by
+theorem search_spec (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
+    (priority : Priority n h k := inactiveFirst) :
+    Valid m I (search m I mode priority) ∧
+    ∀ s x, x ∈ region I (planes m s) → Covered m (search m I mode priority) s x := by
   have path (s : Pattern h k) (x : Vec n) (hs : x ∈ region I (planes m s)) :
       x ∈ region I (constraints (first m) s.1 ++ []) := by
     rw [List.append_nil]
     exact ⟨hs.1,fun f hf => hs.2 f (List.mem_append.mpr (.inl hf))⟩
-  let visit : Visit n h k h := fun u ps live b => explore mode m (GradientSubdivision.next m u)
+  let visit : Visit n h k h := fun u ps live b => explore priority mode m (GradientSubdivision.next m u)
     (fun v => recordLeaf mode m (u,v)) ps live b
   have hv : Ready m I [] (first m) visit (fun s x => x ∈ region I (planes m s)) Prod.fst := by
     intro u live b hb
@@ -533,9 +562,9 @@ theorem search_spec (m : Model n h k) (I : Box Int n) (mode : Mode := .whole) :
       refine ⟨h.1,?_⟩
       rintro ⟨w,z⟩ x ⟨hs,rfl⟩ rfl
       exact h.2 _ (by rw [GradientSubdivision.same_region]; exact hs)
-    have h := explore_spec (live := live) mode _ _ P _ hp ready hb
+    have h := explore_spec (live := live) priority mode _ _ P _ hp ready hb
     exact ⟨h.1,fun s x hs he => h.2 s x ⟨hs,he⟩⟩
-  have h := explore_spec (live := full) mode _ _ _ _ (fun s x hs => ⟨hs,path s x hs⟩) hv
+  have h := explore_spec (live := full) priority mode _ _ _ _ (fun s x hs => ⟨hs,path s x hs⟩) hv
     (b := {}) (by simp [Valid])
   exact ⟨h.1.valid,fun s x hs q => h.2 s x hs q rfl⟩
 
@@ -545,9 +574,10 @@ def endpoints (b : State n h k) (q : Coord n h k) : List Ratio :=
   | some tab => [ratio (tab.get q).lo,ratio (tab.get q).hi]
 
 theorem exact_search (hi : InputBox D I) (hm : Represents scale m θ t) (q : Coord n h k)
-    (mode : Mode := .whole) :
-    ExactList (endpoints (search m I mode) q) (closure (rangeOf (regular θ D) θ t q)) := by
-  obtain ⟨ok,h⟩ := search_spec m I mode
+    (mode : Mode := .whole)
+    (priority : Priority n h k := inactiveFirst) :
+    ExactList (endpoints (search m I mode priority) q) (closure (rangeOf (regular θ D) θ t q)) := by
+  obtain ⟨ok,h⟩ := search_spec m I mode priority
   constructor
   · have all := GradientBoundary.exact_candidates_of hi hm q (cuts m)
       (fun s => GradientSubdivision.same_region s) (GradientSubdivision.mem_candidates hi.le)
@@ -577,26 +607,28 @@ inductive Plan (n h k : ℕ) where
 
 @[nospecialize]
 def plan {M : Type → Type} [Monad M] (m : Model n h k) (I : Box Int n)
-    (mode : Mode := .whole) : M (Plan n h k) := do
-  let some f ← factors m I | return .divided (search m I mode)
+    (mode : Mode := .whole)
+    (priority : Priority n h k := inactiveFirst) : M (Plan n h k) := do
+  let some f ← factors m I | return .divided (search m I mode priority)
   return .stable f
 
 def source (I : Box Int n) : Plan n h k → Coord n h k → List Ratio
   | .stable f => GradientSubdivision.source I (.stable f)
   | .divided b => endpoints b
 
-def evaluate (m : Model n h k) (I : Box Int n) (mode : Mode := .whole) :
+def evaluate (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
+    (priority : Priority n h k := inactiveFirst) :
     Option (List (Bounds Word)) :=
-  finish (source I (plan (M := Id) m I mode))
+  finish (source I (plan (M := Id) m I mode priority))
 
 private theorem includes_found (hi : low I ≤ high I) {q : Coord n h k} {v : ℚ}
-    (hv : Found m I q v) (mode : Mode) : Includes (search m I mode) q v := by
+    (hv : Found m I q v) (mode : Mode) (priority : Priority n h k) : Includes (search m I mode priority) q v := by
   obtain ⟨s,hs⟩ := hv
   have h := extrema_limit hi hs
   rw [GradientSubdivision.same_region] at h
-  have closed : IsClosed {z | Includes (search m I mode) q z} := by
+  have closed : IsClosed {z | Includes (search m I mode priority) q z} := by
     unfold Includes
-    cases (search m I mode).best with
+    cases (search m I mode priority).best with
     | none => simp
     | some tab =>
       simp
@@ -604,43 +636,58 @@ private theorem includes_found (hi : low I ≤ high I) {q : Coord n h k} {v : �
       exact isClosed_Icc
   refine closure_minimal ?_ closed h
   rintro _ ⟨x,hx,rfl⟩
-  exact (search_spec m I mode).2 s x hx q
+  exact (search_spec m I mode priority).2 s x hx q
 
 /-- All traversals return identical rational extrema, even when
 the strict domain is empty or an extremum would overflow binary64. -/
 theorem endpoints_eq (m : Model n h k) (hi : low I ≤ high I) (q : Coord n h k)
-    (mode : Mode := .selective) :
-    endpoints (search m I mode) q = endpoints (search m I .whole) q := by
-  have compare (a b : Mode) (ta : Table n h k) (ha : (search m I a).best = some ta) :
-      ∃ tb, (search m I b).best = some tb ∧
+    (mode : Mode := .selective) (priority : Priority n h k := inactiveFirst) :
+    endpoints (search m I mode priority) q = endpoints (search m I .whole) q := by
+  have compare (a b : Mode) (p r : Priority n h k) (ta : Table n h k)
+      (ha : (search m I a p).best = some ta) :
+      ∃ tb, (search m I b r).best = some tb ∧
         (tb.get q).lo ≤ (ta.get q).lo ∧ (ta.get q).hi ≤ (tb.get q).hi := by
-    obtain ⟨l,u⟩ := (search_spec m I a).1 ta ha q
-    obtain ⟨tb,hb,hl⟩ := includes_found hi l b
-    obtain ⟨tc,hc,hu⟩ := includes_found hi u b
+    obtain ⟨l,u⟩ := (search_spec m I a p).1 ta ha q
+    obtain ⟨tb,hb,hl⟩ := includes_found hi l b r
+    obtain ⟨tc,hc,hu⟩ := includes_found hi u b r
     cases Option.some.inj (hb.symm.trans hc)
     exact ⟨_,hb,Rat.cast_le.mp hl.1,Rat.cast_le.mp hu.2⟩
   unfold endpoints
-  cases ha : (search m I mode).best with
+  cases ha : (search m I mode priority).best with
   | none =>
     cases hb : (search m I .whole).best with
     | none => rfl
     | some tb =>
-      obtain ⟨_,he,_⟩ := compare .whole mode tb hb
+      obtain ⟨_,he,_⟩ := compare .whole mode inactiveFirst priority tb hb
       rw [ha] at he
       contradiction
   | some ta =>
-    obtain ⟨tb,hb,l,u⟩ := compare mode .whole ta ha
-    obtain ⟨tc,hc,l',u'⟩ := compare .whole mode tb hb
+    obtain ⟨tb,hb,l,u⟩ := compare mode .whole priority inactiveFirst ta ha
+    obtain ⟨tc,hc,l',u'⟩ := compare .whole mode inactiveFirst priority tb hb
     cases Option.some.inj (ha.symm.trans hc)
     simp only [hb,le_antisymm l' l,le_antisymm u u']
 
+/-- Compare priorities before any rounding, including when both
+traversals have an empty strict domain. -/
+theorem priority_endpoints_eq (m : Model n h k) (hi : low I ≤ high I) (mode : Mode)
+    (p r : Priority n h k) (q : Coord n h k) :
+    endpoints (search m I mode p) q = endpoints (search m I mode r) q :=
+  (endpoints_eq m hi q mode p).trans (endpoints_eq m hi q mode r).symm
+
 /-- Exact agreement of the returned words, including the encoding of zero. -/
-theorem mode_eq (m : Model n h k) (hi : low I ≤ high I) (mode : Mode) :
-    evaluate m I mode = evaluate m I .whole := by
+theorem mode_eq (m : Model n h k) (hi : low I ≤ high I) (mode : Mode)
+    (priority : Priority n h k := inactiveFirst) :
+    evaluate m I mode priority = evaluate m I .whole := by
   simp only [evaluate,plan,Bind.bind,Pure.pure]
   cases factors (M := Id) m I with
   | some _ => rfl
-  | none => exact congrArg finish (funext (fun q => endpoints_eq m hi q mode))
+  | none => exact congrArg finish (funext (fun q => endpoints_eq m hi q mode priority))
+
+/-- Scheduling is independent of the pruning mode. Even a priority
+depending on the evolving incumbent preserves every returned word. -/
+theorem priority_eq (m : Model n h k) (hi : low I ≤ high I) (mode : Mode)
+    (p r : Priority n h k) : evaluate m I mode p = evaluate m I mode r :=
+  (mode_eq m hi mode p).trans (mode_eq m hi mode r).symm
 
 theorem selective_eq (m : Model n h k) (hi : low I ≤ high I) :
     evaluate m I .selective = evaluate m I .whole := mode_eq m hi .selective
@@ -658,25 +705,28 @@ theorem adaptive_eq (m : Model n h k) (hi : low I ≤ high I) :
   (mode_eq m hi .adaptive).trans (mode_eq m hi .quadratic).symm
 
 theorem exact_candidates (hi : InputBox D I) (hm : Represents scale m θ t) (q : Coord n h k)
-    (mode : Mode := .whole) :
-    ExactList (source I (plan (M := Id) m I mode) q) (closure (rangeOf (regular θ D) θ t q)) := by
+    (mode : Mode := .whole)
+    (priority : Priority n h k := inactiveFirst) :
+    ExactList (source I (plan (M := Id) m I mode priority) q) (closure (rangeOf (regular θ D) θ t q)) := by
   have h := GradientSubdivision.exact_candidates hi hm q
   simp only [plan,GradientSubdivision.plan,Bind.bind,Pure.pure] at h ⊢
   cases hf : factors (M := Id) m I <;> rw [hf] at h
-  · exact exact_search hi hm q mode
+  · exact exact_search hi hm q mode priority
   exact h
 
 theorem evaluate_iff (hi : InputBox D I) (hm : Represents scale m θ t)
-    (mode : Mode := .whole) :
-    (∃ R, evaluate m I mode = some R) ↔ (regular θ D).Nonempty ∧ AllFit (regular θ D) θ t :=
-  GradientBoundary.finish_iff (fun q => exact_candidates hi hm q mode)
+    (mode : Mode := .whole)
+    (priority : Priority n h k := inactiveFirst) :
+    (∃ R, evaluate m I mode priority = some R) ↔ (regular θ D).Nonempty ∧ AllFit (regular θ D) θ t :=
+  GradientBoundary.finish_iff (fun q => exact_candidates hi hm q mode priority)
 
 theorem evaluate_optimal (hi : InputBox D I) (hm : Represents scale m θ t)
-    {R : List (Bounds Word)} {mode : Mode} (hr : evaluate m I mode = some R) :
+    {R : List (Bounds Word)} {mode : Mode} {priority : Priority n h k}
+    (hr : evaluate m I mode priority = some R) :
     (∀ y ∈ regular θ D, HasFDerivAt (ReluTwoHidden.loss y t)
       (ReluTwoHidden.pairing (ReluTwoHidden.gradient θ y t)) θ) ∧
       OptimalTable (regular θ D) θ t R :=
-  GradientBoundary.finish_optimal (fun q => exact_candidates hi hm q mode) hr
+  GradientBoundary.finish_optimal (fun q => exact_candidates hi hm q mode priority) hr
 
 /-- Pruning during construction of either hidden layer preserves the
 least finite binary64 enclosure across all strict inputs. -/
@@ -685,14 +735,15 @@ theorem binary64_subtree {F : Type} {bits : F → Word} {X : Box F n}
     {d v : Fin k → F} {c T : F}
     (hm : GradientAffine.Model (decode bits) θ t W b U d v c T)
     (hne : (regular θ (domain (decode bits) X)).Nonempty)
-    (hf : AllFit (regular θ (domain (decode bits) X)) θ t) (mode : Mode := .whole) :
-    ∃ R, evaluate (model bits W b U d v c T) (GradientOptimal.box bits X) mode = some R ∧
+    (hf : AllFit (regular θ (domain (decode bits) X)) θ t) (mode : Mode := .whole)
+    (priority : Priority n h k := inactiveFirst) :
+    ∃ R, evaluate (model bits W b U d v c T) (GradientOptimal.box bits X) mode priority = some R ∧
       (∀ y ∈ regular θ (domain (decode bits) X), HasFDerivAt (ReluTwoHidden.loss y t)
         (ReluTwoHidden.pairing (ReluTwoHidden.gradient θ y t)) θ) ∧
       OptimalTable (regular θ (domain (decode bits) X)) θ t R := by
   have hi := input_box (X := X) (bits := bits) (hne.mono (fun _ h => h.1))
   have hr := GradientOptimal.model_rep hm
-  obtain ⟨R,hR⟩ := (evaluate_iff hi hr mode).mpr ⟨hne,hf⟩
+  obtain ⟨R,hR⟩ := (evaluate_iff hi hr mode priority).mpr ⟨hne,hf⟩
   exact ⟨R,hR,evaluate_optimal hi hr hR⟩
 
 end GeneralizedIntervalArithmetic.GradientSubtree

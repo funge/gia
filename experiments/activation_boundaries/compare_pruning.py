@@ -6,6 +6,7 @@ from check import expected, fixtures, net, request, run
 
 
 MODES = ("--affine", "--quadratic", "--adaptive-pruning")
+ORDERS = ("--active-first", "--active-seed")
 
 
 def additional_networks():
@@ -26,12 +27,13 @@ def compare(networks):
 
     def profile(mode):
         rows = []
+        args = ("--adaptive-pruning", mode) if mode in ORDERS else (mode,)
         for i in range(0, len(requests), 12):
-            rows.extend(run(requests[i:i+12], (mode, "--profile")))
+            rows.extend(run(requests[i:i+12], (*args, "--profile")))
         return [row.split() for row in rows]
 
     with ThreadPoolExecutor(max_workers=len(MODES)) as pool:
-        futures = {mode: pool.submit(profile, mode) for mode in MODES}
+        futures = {mode: pool.submit(profile, mode) for mode in MODES + ORDERS}
         answers = [expected(data)[1] for data in networks]
         rows = {mode: future.result() for mode, future in futures.items()}
 
@@ -40,7 +42,12 @@ def compare(networks):
             assert output == answer, (mode, i, output, answer)
             if tag != "stable":
                 fields = list(map(int, tag.split(":")))
-                assert len(fields) == (8 if mode == "--adaptive-pruning" else 5)
+                if mode in ORDERS:
+                    leads = fields.pop()
+                    assert 0 <= leads <= fields[1]
+                    if mode == "--active-first":
+                        assert leads == fields[1]
+                assert len(fields) == (8 if mode == "--adaptive-pruning" or mode in ORDERS else 5)
                 if len(fields) == 8:
                     assert 0 <= fields[7] <= fields[6] <= fields[5]
         counts = [list(map(int, tag.split(":"))) for tag, _ in results if tag != "stable"]
@@ -52,6 +59,15 @@ def compare(networks):
     pairs = sum(len(x.split(",")) for x in answers if x != "none")
     print(f"PASS {len(networks)} networks, {pairs} pairs, {answers.count('none')} unknowns")
     print(f"Adaptive and full quadratic work differed on {changed} networks")
+
+    def solves(row):
+        return 0 if row[0] == "stable" else int(row[0].split(":")[4])
+
+    for order in ORDERS:
+        delta = [solves(b) - solves(a) for a, b in
+                 zip(rows["--adaptive-pruning"], rows[order], strict=True)]
+        print(order, "networks with fewer/equal/more exact searches",
+              sum(x < 0 for x in delta), delta.count(0), sum(x > 0 for x in delta))
 
 
 if __name__ == "__main__":

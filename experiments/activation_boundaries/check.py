@@ -203,7 +203,7 @@ def symmetric():
     return request(data), "22 " + ",".join(pairs + [f"{one}:{one}"])
 
 
-def check(mode):
+def check(mode, order=None):
     adaptive = mode != "exhaustive"
     prune = mode == "pruned"
     choose = mode == "adaptive-pruning"
@@ -224,7 +224,7 @@ def check(mode):
         row, answer = symmetric()
         requests.append(row)
         answers.append(("symmetric", answer))
-    args = ("--" + mode, "--profile") if adaptive else ()
+    args = ("--" + mode, *((order,) if order else ()), "--profile") if adaptive else ()
     # Keep each independent Lean process small.
     with ThreadPoolExecutor(max_workers=4) as pool:
         batches = [requests[i:i+10] for i in range(0, len(requests), 10)]
@@ -232,13 +232,19 @@ def check(mode):
     pairs = unknowns = stable = regions = 0
     leaves = splits = pruned = 0
     capacity = requested = executed = 0
-    eligible = tried = retired = 0
+    eligible = tried = retired = active_leads = 0
     jobs = skipped = possible = tested = solved = 0
     for line, (name, answer), got in zip(requests, answers, rows, strict=True):
         if subtree:
             tag, output = got.split()
             if tag not in ("invalid", "stable"):
                 visited, expanded, removed, *work = map(int, tag.split(":"))
+                if order:
+                    leads = work.pop()
+                    assert 0 <= leads <= expanded
+                    if order == "--active-first":
+                        assert leads == expanded
+                    active_leads += leads
                 if selective:
                     if choose:
                         work, decisions = work[:2], work[2:]
@@ -253,7 +259,7 @@ def check(mode):
                             "quadratic_skip": [16, 10, 7],
                             "shared_delta": [11, 5, 0],
                         }
-                        if name in expected_decisions:
+                        if not order and name in expected_decisions:
                             assert decisions == expected_decisions[name], (name, decisions)
                     incoming, ran = work
                     n, h, k = map(int, line.split()[:3])
@@ -273,7 +279,7 @@ def check(mode):
                         "shared_error": [12, 12] if shared else [32, 31],
                         "shared_delta": [38, 35] if shared else [38, 38],
                     }
-                    if name in expected_work:
+                    if not order and name in expected_work:
                         assert work == expected_work[name], (name, work)
                 else:
                     assert not work
@@ -282,20 +288,31 @@ def check(mode):
                 if not removed:
                     assert visited == count
                 stats = visited, expanded, removed
-                if name in ("first_split", "second_split"):
-                    assert stats == (2, 2, 1)
-                if name == "one_escape":
-                    assert stats == (4, 3, 0)
-                if name == "shared_inputs":
-                    assert stats == ((2, 2, 1) if shared else (4, 3, 0))
-                if name == "shared_error":
-                    assert stats == ((1, 1, 1) if shared else (3, 2, 0))
-                if name == "quadratic_skip":
-                    assert stats == ((4, 4, 1) if quadratic else (6, 5, 0))
-                if name == "no_seed":
-                    assert stats == (2, 2, 0)
-                if name == "symmetric":
-                    assert stats == (11, 11, 1)
+                if order:
+                    seed = order == "--active-seed"
+                    expected_order = {
+                        "one_escape": (2, 2, 1, 2, 9),
+                        "folded_product": (4, 3, 0, 2 if seed else 3, 19 if seed else 20),
+                        "quadratic_skip": (6, 5, 0, 3 if seed else 5, 37 if seed else 41),
+                        "symmetric": (11, 11, 1, 2 if seed else 11, 54 if seed else 90),
+                    }
+                    if name in expected_order:
+                        assert (*stats, leads, ran) == expected_order[name], (name, tag)
+                else:
+                    if name in ("first_split", "second_split"):
+                        assert stats == (2, 2, 1)
+                    if name == "one_escape":
+                        assert stats == (4, 3, 0)
+                    if name == "shared_inputs":
+                        assert stats == ((2, 2, 1) if shared else (4, 3, 0))
+                    if name == "shared_error":
+                        assert stats == ((1, 1, 1) if shared else (3, 2, 0))
+                    if name == "quadratic_skip":
+                        assert stats == ((4, 4, 1) if quadratic else (6, 5, 0))
+                    if name == "no_seed":
+                        assert stats == (2, 2, 0)
+                    if name == "symmetric":
+                        assert stats == (11, 11, 1)
                 leaves += visited
                 splits += expanded
                 pruned += removed
@@ -325,7 +342,8 @@ def check(mode):
             unknowns += 1
         else:
             pairs += len(got.split(","))
-    print(f"PASS {len(rows)} {mode} requests, {pairs} optimal pairs, {unknowns} unknowns")
+    label = f"{mode} {order}" if order else mode
+    print(f"PASS {len(rows)} {label} requests, {pairs} optimal pairs, {unknowns} unknowns")
     if prune:
         print(f"Skipped {skipped}/{jobs} region-coefficient pairs, "
               f"tested {tested}/{possible} segments, solved {solved} quadratics")
@@ -335,6 +353,8 @@ def check(mode):
         if selective:
             print(f"Of {capacity} coordinates in visited regions, {requested} reached leaves "
                   f"and {executed} required exact search")
+        if order:
+            print(f"Active side first on {active_leads}/{splits} expanded splits")
         if choose:
             print(f"Refined {tried}/{eligible} eligible coordinates, retired {retired}")
     elif adaptive:
@@ -351,14 +371,18 @@ def check_plain():
     assert expected(data["cross_overflow"]) == ("2", "none")
     data.update(subtree_cases())
     names.extend(name for name, _ in subtree_cases())
-    for mode in ("--pruned", "--subtree", "--selective", "--affine", "--quadratic", "--adaptive-pruning"):
-        rows = run([request(data[name]) for name in names], (mode,))
+    modes = ("--pruned", "--subtree", "--selective", "--affine", "--quadratic", "--adaptive-pruning")
+    schedules = [("--adaptive-pruning", order) for order in ("--active-first", "--active-seed")]
+    for args in [(mode,) for mode in modes] + schedules:
+        rows = run([request(data[name]) for name in names], args)
         for name, row in zip(names, rows, strict=True):
             assert row == expected(data[name])[1], (name, row)
-        print(f"PASS {len(rows)} unprofiled {mode} checks, including crossing overflow")
+        print(f"PASS {len(rows)} unprofiled {args} checks, including crossing overflow")
 
 
 if __name__ == "__main__":
+    check("adaptive-pruning", "--active-first")
+    check("adaptive-pruning", "--active-seed")
     check("adaptive-pruning")
     check("quadratic")
     check("affine")
