@@ -244,6 +244,10 @@ bounds each weight product along a shared affine direction and checks
 its interior stationary points. Lean proves the resulting pruning
 intervals lie inside the affine bounds and the final binary64 table
 is unchanged.
+[Adaptive pruning](GRADIENT_WIDTH.md#adaptive-selection-of-subtree-bounds)
+uses the overlap with earlier witnesses to decide when to pay for a
+quadratic bound. Skipping that check keeps the coordinate live for
+further search. Lean proves agreement with the full quadratic mode.
 
 ### Proved examples
 

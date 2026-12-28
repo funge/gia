@@ -40,6 +40,12 @@ def cache {α : Type} (f : Coord n h k → α) : Lookup (Coord n h k) α :=
 private theorem cache_get {α : Type} (f : Coord n h k → α) (q : Coord n h k) :
     (cache f).get q = f q := by cases q <;> simp only [cache,get]
 
+/-- Coordinate decisions, including separate uses of a cached product. -/
+structure Work where
+  eligible : ℕ := 0
+  tried : ℕ := 0
+  retired : ℕ := 0
+
 structure State (n h k : ℕ) where
   best : Option (Table n h k) := none
   leaves : ℕ := 0
@@ -47,12 +53,14 @@ structure State (n h k : ℕ) where
   skipped : ℕ := 0
   requested : ℕ := 0
   solved : ℕ := 0
+  work : Work := {}
 
 inductive Mode where
   | whole
   | selective
   | affine
   | quadratic
+  | adaptive
   deriving DecidableEq
 
 /-- Branch-local work. The incumbent in State is shared by siblings. -/
@@ -88,20 +96,75 @@ private theorem screenBounds_sound (mode : Mode) (hx : Supported ps x) (hs : x �
   · exact quadratic_sound hx hs q _
   exact envelope_sound hx hs q _
 
+/-- A scheduling heuristic only. For products touching zero, the
+quarter-width threshold includes the canonical x(1-x) improvement.
+Away from zero a nearly constant product can have arbitrarily small
+relative width, so allow any positive overlap there. -/
+def worthwhile (old best : QInterval) : Bool :=
+  let l := max old.lo best.lo
+  let u := min old.hi best.hi
+  decide (l < u) && (decide (0 < old.lo) || decide (old.hi < 0) ||
+    decide (old.hi - old.lo ≤ 4 * (u - l)))
+
+private structure Decision where
+  live : Bool
+  eligible : Bool := false
+  tried : Bool := false
+
+private def decideTrial (t : Trial) (best : QInterval) : Decision :=
+  if contained t.old best then {live := false}
+  else if !t.eligible then {live := true}
+  else if !worthwhile t.old best then {live := true, eligible := true}
+  else {live := !contained (t.choose false) best, eligible := true, tried := true}
+
+private theorem decideTrial_sound (hx : Supported ps x) (hs : x ∈ region I (planes m s))
+    (q : Coord n h k) (best : QInterval)
+    (hd : (decideTrial ((trials m ps).get q) best).live ≠ true) :
+    best.Contains (objective m s x q) := by
+  have weaken {a : QInterval} (h : contained a best = true)
+      (hv : a.Contains (objective m s x q)) : best.Contains (objective m s x q) := by
+    obtain ⟨l,u⟩ := of_decide_eq_true h
+    exact ⟨(Rat.cast_le.mpr l).trans hv.1,hv.2.trans (Rat.cast_le.mpr u)⟩
+  unfold decideTrial at hd
+  split at hd
+  · exact weaken (by assumption) (envelope_sound hx hs q true)
+  split at hd
+  · contradiction
+  split at hd
+  · contradiction
+  exact weaken (by simpa using hd) (trial_sound hx hs q false)
+
+private def Work.record (w : Work) (d : Decision) : Work :=
+  if d.tried then ⟨w.eligible+1,w.tried+1,w.retired + if d.live then 0 else 1⟩
+  else if d.eligible then {w with eligible := w.eligible+1}
+  else w
+
 /-- A disabled test is the identity. At a crossing any mode may
 retire the entire subtree. All coordinate-selective modes check
 coordinates before starting a leaf solve. -/
 @[inline]
-def screen (mode : Mode) (test : Bool) (m : Model n h k) (ps : List (Point n))
-    (b : State n h k) (live : Mask n h k) : Mask n h k :=
-  if !test then live else
-  if mode = .whole then (if dominated m ps b then ⟨fun _ => false⟩ else live)
+private def screenPass (mode : Mode) (test : Bool) (m : Model n h k) (ps : List (Point n))
+    (b : State n h k) (live : Mask n h k) : Mask n h k × Work :=
+  if !test then (live,b.work) else
+  if mode = .whole then (if dominated m ps b then ⟨fun _ => false⟩ else live,b.work)
   else
     match b.best with
-    | none => live
+    | none => (live,b.work)
     | some t =>
-      let box := screenBounds mode m ps t
-      cache fun q => live.get q && !contained (box.get q) (t.get q)
+      if mode = .adaptive then
+        let ts := trials m ps
+        let ds := cache fun q => if live.get q then decideTrial (ts.get q) (t.get q)
+          else {live := false}
+        (⟨fun q => (ds.get q).live⟩,
+          (GradientOptimal.coordinates n h k).foldl (fun w q => w.record (ds.get q)) b.work)
+      else
+        let box := screenBounds mode m ps t
+        (cache fun q => live.get q && !contained (box.get q) (t.get q),b.work)
+
+@[inline]
+def screen (mode : Mode) (test : Bool) (m : Model n h k) (ps : List (Point n))
+    (b : State n h k) (live : Mask n h k) : Mask n h k :=
+  (screenPass mode test m ps b live).1
 
 def solve (c : GradientBoundary.Cell n h k) (q : Coord n h k) :=
   match GradientPruning.search (GradientPruning.regions [c] q) with
@@ -119,10 +182,10 @@ def update (old : Option (Table n h k)) (live : Mask n h k)
 
 def recordLeaf (mode : Mode) (m : Model n h k) (s : Pattern h k) (ps : List (Point n))
     (live : Mask n h k) (b : State n h k) : State n h k :=
-  let todo := screen mode (decide (mode ≠ .whole)) m ps b live
+  let (todo,work) := screenPass mode (decide (mode ≠ .whole)) m ps b live
   let t := cache (update b.best todo ⟨ps,forms m s⟩)
   {b with
-    best := some t, leaves := b.leaves+1
+    work := work, best := some t, leaves := b.leaves+1
     requested := b.requested + jobs live, solved := b.solved + jobs todo}
 
 abbrev Visit (n h k r : ℕ) :=
@@ -137,10 +200,10 @@ def branch (mode : Mode) (m : Model n h k) (a : Factor n) (visit : Visit n h k (
     (u : Fin r → Bool) (ps : List (Point n)) (live : Mask n h k) (b : State n h k) : State n h k :=
   let both := ps.any (fun p => decide (0 < GradientClip.eval a p)) &&
     ps.any (fun p => decide (GradientClip.eval a p < 0))
-  let todo := screen mode both m ps b live
-  if both && !(GradientOptimal.coordinates n h k).any todo.get then {b with skipped := b.skipped+1}
+  let (todo,work) := screenPass mode both m ps b live
+  if both && !(GradientOptimal.coordinates n h k).any todo.get then {b with work := work, skipped := b.skipped+1}
   else
-    let start := {b with splits := b.splits + if both then 1 else 0}
+    let start := {b with work := work, splits := b.splits + if both then 1 else 0}
     let left := nonempty visit (Fin.cons false u) (advance (signed false a) ps) todo start
     nonempty visit (Fin.cons true u) (advance (signed true a) ps) todo left
 
@@ -198,14 +261,44 @@ theorem dominated_sound (hx : Supported ps x) (hs : x ∈ region I (planes m s))
 /-- No descendant can reactivate a coordinate retired by an ancestor. -/
 theorem screen_subset (q : Coord n h k)
     (h : (screen mode test m ps b live).get q = true) : live.get q = true := by
-  unfold screen at h
+  unfold screen screenPass at h
   split at h
   · exact h
   split at h
   · split at h <;> first | exact h | contradiction
-  cases he : b.best <;> simp [he,cache_get] at h
-  · exact h
-  exact h.1
+  cases he : b.best with
+  | none => simpa [he] using h
+  | some t =>
+    by_contra hn
+    by_cases hm : mode = .adaptive <;> simp [he,hm,cache_get,hn] at h
+
+/-- With the same incoming mask and witnesses, adaptive screening
+retains every job retained by the full quadratic screen and only jobs
+that the affine screen would retain. This compares a single node. -/
+theorem screen_between (q : Coord n h k) :
+    let kept := fun mode => (screen mode test m ps b live).get q = true
+    (kept .quadratic → kept .adaptive) ∧ (kept .adaptive → kept .affine) := by
+  cases test
+  · exact ⟨id,id⟩
+  cases he : b.best with
+  | none => simp [screen,screenPass,he]
+  | some t =>
+    by_cases hq : live.get q = true
+    · simp [screen,screenPass,he,hq,cache_get,screenBounds,quadraticEnvelope]
+      let z := (trials m ps).get q
+      change (contained (z.choose (contained z.old (t.get q))) (t.get q) = false →
+          (decideTrial z (t.get q)).live = true) ∧
+        ((decideTrial z (t.get q)).live = true → contained z.old (t.get q) = false)
+      cases h : contained z.old (t.get q)
+      · simp only [decideTrial,h,Bool.false_eq_true,if_false,implies_true,and_true]
+        intro miss
+        split
+        · rfl
+        split
+        · rfl
+        simp [miss]
+      simp [Trial.choose,decideTrial,h]
+    simp [screen,screenPass,he,hq,cache_get]
 
 /-- Every retirement is justified by existing witnesses, including
 when other coordinates still require a split. -/
@@ -213,7 +306,7 @@ theorem screen_sound (hx : Supported ps x) (hs : x ∈ region I (planes m s))
     {q : Coord n h k} (hq : live.get q = true)
     (hd : (screen mode test m ps b live).get q ≠ true) :
     Includes b q (objective m s x q) := by
-  unfold screen at hd
+  unfold screen screenPass at hd
   split at hd
   · contradiction
   split at hd
@@ -224,7 +317,10 @@ theorem screen_sound (hx : Supported ps x) (hs : x ∈ region I (planes m s))
   cases he : b.best with
   | none => simp [he,hq] at hd
   | some table =>
-    simp [he,cache_get,hq,contained] at hd
+    by_cases hm : mode = .adaptive
+    · simp only [he,hm,if_true,cache_get,hq] at hd
+      exact ⟨table,he,decideTrial_sound hx hs q (table.get q) hd⟩
+    simp [he,hm,cache_get,hq,contained] at hd
     have h := screenBounds_sound mode hx hs table q
     exact ⟨table,he,(Rat.cast_le.mpr hd.1).trans h.1,h.2.trans (Rat.cast_le.mpr hd.2)⟩
 
@@ -388,7 +484,9 @@ private theorem explore_spec (mode : Mode) (a : Fin r → Factor n) (visit : Vis
       rw [Bool.and_eq_true] at stop
       have no : (!(GradientOptimal.coordinates n h k).any todo.get) = true := stop.2
       simp [yes] at no
-    let start := {c with splits := c.splits + if both then 1 else 0}
+    let start := {c with
+      work := (screenPass mode both m qs c active).2,
+      splits := c.splits + if both then 1 else 0}
     have init : Step m I c start := .keep hc rfl
     have left := run_child (live := todo) hv init.valid (Fin.cons false u)
     have right := run_child (live := todo) hv left.1.valid (Fin.cons true u)
@@ -554,6 +652,10 @@ theorem affine_eq (m : Model n h k) (hi : low I ≤ high I) :
 theorem quadratic_eq (m : Model n h k) (hi : low I ≤ high I) :
     evaluate m I .quadratic = evaluate m I .affine :=
   (mode_eq m hi .quadratic).trans (mode_eq m hi .affine).symm
+
+theorem adaptive_eq (m : Model n h k) (hi : low I ≤ high I) :
+    evaluate m I .adaptive = evaluate m I .quadratic :=
+  (mode_eq m hi .adaptive).trans (mode_eq m hi .quadratic).symm
 
 theorem exact_candidates (hi : InputBox D I) (hm : Represents scale m θ t) (q : Coord n h k)
     (mode : Mode := .whole) :

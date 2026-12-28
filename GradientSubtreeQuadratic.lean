@@ -191,30 +191,58 @@ private def isWeight : Coord n h k → Bool
   | .weight₁ .. | .weight₂ .. | .output .. => true
   | _ => false
 
+/-- The affine interval is available immediately. The shared quadratic
+work is suspended until a coordinate actually needs it. -/
+structure Trial where
+  old : QInterval
+  eligible : Bool
+  refined : Thunk QInterval
+
+def Trial.choose (t : Trial) (skip : Bool) : QInterval :=
+  if t.eligible && !skip then t.refined.get else t.old
+
+@[inline]
+def trials (m : Model n h k) (ps : List (Point n)) : Lookup (Coord n h k) Trial :=
+  let z := Vector.ofFn fun j => extent (first m j) ps
+  let a := Vector.ofFn fun j : Fin h => z[j].maximum (fixed 0)
+  let out := sharedData m ps z
+  let err := out.2.2.bounds ps
+  let prior := assemble m ps true z a (out.1,err)
+  let extra := Thunk.mk fun _ => products m ps z out.1 out.2.1 out.2.2
+  ⟨fun q =>
+    let old := prior.get q
+    ⟨old,isWeight q && old.lo != old.hi && err.lo != err.hi,
+      Thunk.mk fun _ => tighten old (extra.get.get q)⟩⟩
+
 /-- Share the forward pass with the affine screen. Skip products on
 dead coordinates, biases, and intervals already covered by witnesses. -/
 @[inline]
 def quadraticEnvelope (m : Model n h k) (ps : List (Point n))
     (skip : Coord n h k → QInterval → Bool := fun _ _ => false) :
     Lookup (Coord n h k) QInterval :=
-  let z := Vector.ofFn fun j => extent (first m j) ps
-  let a := Vector.ofFn fun j : Fin h => z[j].maximum (fixed 0)
-  let out := sharedData m ps z
-  let err := out.2.2.bounds ps
-  let prior := assemble m ps true z a (out.1,err)
-  let extra := products m ps z out.1 out.2.1 out.2.2
-  ⟨fun q =>
-    let old := prior.get q
-    if !isWeight q || skip q old || old.lo == old.hi || err.lo == err.hi then old
-    else tighten old (extra.get q)⟩
+  let ts := trials m ps
+  ⟨fun q => let t := ts.get q; t.choose (skip q t.old)⟩
 
 theorem quadratic_inside (m : Model n h k) (ps : List (Point n))
     (q : Coord n h k) (skip : Coord n h k → QInterval → Bool) :
     Inside ((quadraticEnvelope m ps skip).get q) ((envelope m ps true).get q) := by
-  simp only [quadraticEnvelope]
+  simp only [quadraticEnvelope,Trial.choose]
   split
+  · exact tighten_inside _ _
+  exact ⟨le_rfl,le_rfl⟩
+
+/-- Even an arbitrary cost policy can only give up tightening, never
+widen beyond the affine screen or cut into the full quadratic result. -/
+theorem trial_sandwich (m : Model n h k) (ps : List (Point n)) (q : Coord n h k)
+    (skip : Bool) :
+    let t := (trials m ps).get q
+    Inside ((quadraticEnvelope m ps).get q) (t.choose skip) ∧
+    Inside (t.choose skip) ((envelope m ps true).get q) := by
+  refine ⟨?_,quadratic_inside m ps q (fun _ _ => skip)⟩
+  cases skip
   · exact ⟨le_rfl,le_rfl⟩
-  exact tighten_inside _ _
+  simp only [Trial.choose,Bool.not_true,Bool.and_false,Bool.false_eq_true,if_false]
+  exact quadratic_inside m ps q _
 
 set_option maxHeartbeats 600000 in
 private theorem products_sound (hx : Supported ps x) (hs : x ∈ region I (planes m s))
@@ -266,15 +294,21 @@ private theorem products_sound (hx : Supported ps x) (hs : x ∈ region I (plane
     exact h
   | .bias₁ _ | .bias₂ _ | .bias => contradiction
 
+theorem trial_sound (hx : Supported ps x) (hs : x ∈ region I (planes m s))
+    (q : Coord n h k) (skip : Bool) :
+    (((trials m ps).get q).choose skip).Contains (objective m s x q) := by
+  have h := envelope_sound hx hs q true
+  unfold Trial.choose
+  split
+  · rename_i guard
+    simp only [trials,Bool.and_eq_true] at guard
+    have hw : isWeight q = true := guard.1.1.1
+    exact tighten_mem h (products_sound hx hs q hw)
+  exact h
+
 theorem quadratic_sound (hx : Supported ps x) (hs : x ∈ region I (planes m s))
     (q : Coord n h k) (skip : Coord n h k → QInterval → Bool) :
-    ((quadraticEnvelope m ps skip).get q).Contains (objective m s x q) := by
-  have h := envelope_sound hx hs q true
-  simp only [quadraticEnvelope]
-  split
-  · exact h
-  rename_i guard
-  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or] at guard
-  exact tighten_mem h (products_sound hx hs q (by by_contra! e; simp [e] at guard))
+    ((quadraticEnvelope m ps skip).get q).Contains (objective m s x q) :=
+  trial_sound hx hs q _
 
 end GeneralizedIntervalArithmetic.GradientSubtree
