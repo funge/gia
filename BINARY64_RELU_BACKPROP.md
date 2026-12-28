@@ -214,6 +214,13 @@ interval for every coefficient whenever both hidden layers are strictly
 stable and all gradient values are within the finite binary64 range.
 Even intermediate activations may exceed that range.
 
+For boxes that touch or cross activation planes, the
+[exact reference evaluator](GRADIENT_WIDTH.md#boxes-crossing-activation-boundaries)
+returns the least binary64 intervals over all inputs with strictly
+nonzero preactivations. This includes one-sided limits and leaves
+the derivative at a kink unspecified. The existing native clients
+retain their full-box semantics.
+
 ### Proved examples
 
 The [Lean fixture](tests/DirectedTwoHidden.lean) uses the shared program

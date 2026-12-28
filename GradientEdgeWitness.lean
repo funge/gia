@@ -11,7 +11,7 @@ def sides : (n : ℕ) → List (Fin n → Bool)
   | 0 => [emptySide]
   | n+1 => (sides n).flatMap fun s => [Fin.cases false s, Fin.cases true s]
 
-private theorem all_sides (s : Fin n → Bool) : s ∈ sides n := by
+theorem all_sides (s : Fin n → Bool) : s ∈ sides n := by
   induction n with
   | zero => exact List.mem_singleton.mpr (funext fun i => Fin.elim0 i)
   | succ n ih =>

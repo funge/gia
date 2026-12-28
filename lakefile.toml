@@ -771,3 +771,9 @@ name = "GradientRational"
 
 [[lean_lib]]
 name = "GradientComplete"
+
+[[lean_lib]]
+name = "GradientClip"
+
+[[lean_lib]]
+name = "GradientBoundary"

@@ -21,14 +21,14 @@ noncomputable def val (a : Factor n) (x : Vec n) := predict (slope a) a.base x
 private theorem get {α : Type} (f : Fin n → α) (i : Fin n) : (Vector.ofFn f)[i] = f i :=
   Vector.getElem_ofFn i.isLt
 
-private theorem const_val (c : Int) : val (constant c) x = c := by
+theorem const_val (c : Int) : val (constant c) x = c := by
   simp [val,slope,constant,predict,IntervalDotProduct.dot]
 
 private theorem axis_val (i : Fin n) : val (axis i) x = x i := by
   simp only [val,slope,axis,get,predict,IntervalDotProduct.dot]
   simp [ite_mul]
 
-private theorem times_val (w : Int) (a : Factor n) : val (times w a) x = w * val a x := by
+theorem times_val (w : Int) (a : Factor n) : val (times w a) x = w * val a x := by
   simp only [val,slope,times,get,predict,IntervalDotProduct.dot,Int.cast_mul,
     mul_add,Finset.mul_sum,mul_assoc]
 
@@ -102,36 +102,24 @@ theorem second_val (hm : Represents scale m p t) {y : Vec n}
       ring
     · ring
 
-/-- Uniformly over the box, the scaled coefficient is a product of
-two *fixed* affine forms on the same input. -/
-theorem factors_sound (hm : Represents scale m p t)
-    (hx : x ∈ Set.Icc (low I) (high I)) {y : Vec n} (hy : ∀ i, x i = y i*scale)
-    {G : Coord n h k → Factor n × Factor n} (hf : factors (M := Id) m I = some G)
+theorem blocks_sound (hm : Represents scale m p t) {y : Vec n}
+    (hy : ∀ i, x i = y i*scale) {a : Fin h → Bool × Factor n} {b : Fin k → Bool × Factor n}
+    (first : ∀ j, ((a j).1 = true ↔ 0 < ReluTwoHidden.firstPreactivation p y j) ∧
+      val (a j).2 x = ReluTwoHidden.firstActivation p y j * (scale:ℝ)^2)
+    (second : ∀ l, ((b l).1 = true ↔ 0 < ReluTwoHidden.secondPreactivation p y l) ∧
+      val (b l).2 x = ReluNetworkInference.relu (ReluTwoHidden.secondPreactivation p y l) * (scale:ℝ)^3)
     (q : Coord n h k) :
-    val (G q).1 x * val (G q).2 x =
+    val (blocks m a b q).1 x * val (blocks m a b q).2 x =
       q.get (ReluTwoHidden.gradient p y t) * (scale : ℝ)^7 := by
-  simp only [factors,Bind.bind,Pure.pure] at hf
-  split at hf <;> try contradiction
-  rename_i a ha
-  split at hf <;> try contradiction
-  rename_i b hb
-  cases Option.some.inj hf
   let S : ℝ := scale
   let A := ReluTwoHidden.firstActivation p y
   let z := ReluTwoHidden.secondPreactivation p y
+  change ∀ l, ((b l).1 = true ↔ 0 < z l) ∧ val (b l).2 x = relu (z l)*S^3 at second
   let E := ReluTwoHidden.predict p y - t
   let e := linear m.v (m.offset*scale^3) fun l => (b l).2
   let d := Vector.ofFn fun l => if (b l).1 then times (m.v l) e else constant 0
   let g := Vector.ofFn fun j => if (a j).1 then
     linear (fun l => m.U l j) 0 (fun l => d[l]) else constant 0
-  have first (j) : ((a j).1 = true ↔ 0 < ReluTwoHidden.firstPreactivation p y j) ∧
-      val (a j).2 x = A j * S^2 := by
-    refine active hx (pow_pos scale_pos 2) ?_ (DirectedRelu.collect_sound ha j)
-    exact first_val hm hy j
-  have second (l) : ((b l).1 = true ↔ 0 < z l) ∧
-      val (b l).2 x = relu (z l) * S^3 := by
-    refine active hx (pow_pos scale_pos 3) ?_ (DirectedRelu.collect_sound hb l)
-    exact second_val hm (fun j => (first j).2) l
   have he : val e x = E*S^4 := by
     have eq : E = (∑ l, p.2.2.2.1 l * relu (z l)) + (p.2.2.2.2 - t) := by
       simp only [E,ReluTwoHidden.predict,ReluBackprop.predict,predict,IntervalDotProduct.dot,
@@ -174,6 +162,28 @@ theorem factors_sound (hm : Represents scale m p t)
   | .bias =>
     change val e x * val (constant (scale^3)) x = E * S^7
     rw [he,const_val,Int.cast_pow]; unfold S; ring
+
+/-- Uniformly over the box, the scaled coefficient is a product of
+two *fixed* affine forms on the same input. -/
+theorem factors_sound (hm : Represents scale m p t)
+    (hx : x ∈ Set.Icc (low I) (high I)) {y : Vec n} (hy : ∀ i, x i = y i*scale)
+    {G : Coord n h k → Factor n × Factor n} (hf : factors (M := Id) m I = some G)
+    (q : Coord n h k) :
+    val (G q).1 x * val (G q).2 x =
+      q.get (ReluTwoHidden.gradient p y t) * (scale : ℝ)^7 := by
+  simp only [factors,Bind.bind,Pure.pure] at hf
+  split at hf <;> try contradiction
+  rename_i a ha
+  split at hf <;> try contradiction
+  rename_i b hb
+  cases Option.some.inj hf
+  apply blocks_sound hm hy _ _ q
+  · intro j
+    exact active hx (pow_pos scale_pos 2) (first_val hm hy j) (DirectedRelu.collect_sound ha j)
+  · intro l
+    exact active hx (pow_pos scale_pos 3) (second_val hm (fun j =>
+      (active hx (pow_pos scale_pos 2) (first_val hm hy j) (DirectedRelu.collect_sound ha j)).2) l)
+      (DirectedRelu.collect_sound hb l)
 
 section Sweep
 
