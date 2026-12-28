@@ -420,12 +420,12 @@ theorem input_box {F : Type} {bits : F → Word} {X : Box F n}
     have eq : scaled z = x := funext fun i => div_mul_cancel₀ _ scale_pos.ne'
     exact ⟨z,(h z).mpr (eq.symm ▸ hz),eq⟩
 
-private theorem InputBox.mem (h : InputBox D I) {y} (hy : y ∈ D) :
+theorem InputBox.mem (h : InputBox D I) {y} (hy : y ∈ D) :
     scaled y ∈ Set.Icc (low I) (high I) := by
   rw [← h.image]
   exact ⟨_,hy,rfl⟩
 
-private theorem InputBox.le (h : InputBox D I) : low I ≤ high I := by
+theorem InputBox.le (h : InputBox D I) : low I ≤ high I := by
   obtain ⟨_,hy⟩ := h.nonempty
   exact (h.mem hy).1.trans (h.mem hy).2
 
@@ -534,7 +534,7 @@ theorem exact_sweep (hi : InputBox D I) (hm : Represents scale m p t)
     rw [← factors_sound hm (hi.mem hy) (fun _ => rfl) hg q]
     exact sweep_cover _ _ (hi.mem hy)
 
-private theorem fits_of_success {xs : List Ratio} {V : Set ℝ} {B : Bounds Word}
+theorem fits_of_success {xs : List Ratio} {V : Set ℝ} {B : Bounds Word}
     (hs : ExactList xs V) (hr : rounded id id xs = some B) : Fits V := by
   obtain ⟨l,u,hl,hu,all⟩ := rounded_sound hr
   refine ⟨B.lo,B.hi,l,u,hl,hu,?_⟩
@@ -544,7 +544,7 @@ private theorem fits_of_success {xs : List Ratio} {V : Set ℝ} {B : Bounds Word
   exact ⟨(mul_le_mul_right pos).mp ((all _ ha).1.trans la),
     (mul_le_mul_right pos).mp (ub.trans (all _ hb).2)⟩
 
-private theorem map_spec {A B : Type} (f : A → Option B) (xs : List A) :
+theorem map_spec {A B : Type} (f : A → Option B) (xs : List A) :
     (∃ ys, xs.mapM f = some ys) ↔ ∀ a ∈ xs, ∃ b, f a = some b := by
   induction xs with
   | nil => simp
@@ -552,7 +552,7 @@ private theorem map_spec {A B : Type} (f : A → Option B) (xs : List A) :
     rw [List.mapM_cons,List.forall_mem_cons,← ih]
     cases f x <;> cases xs.mapM f <;> simp
 
-private theorem map_pairs {A B : Type} {f : A → Option B} {xs : List A} {ys : List B}
+theorem map_pairs {A B : Type} {f : A → Option B} {xs : List A} {ys : List B}
     (h : xs.mapM f = some ys) : List.Forall₂ (fun a b => f a = some b) xs ys := by
   induction xs generalizing ys with
   | nil => simp at h; subst ys; exact .nil

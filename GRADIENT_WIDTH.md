@@ -1563,3 +1563,109 @@ direct batch took 49 ms versus 457 ms for the adaptive client at zero
 tolerance and depth cap four. These are arm64 medians of five batches
 after warm-up, alternating order with other checks running, including
 process startup in caller mode zero.
+
+## Boxes crossing activation boundaries
+
+[GradientBoundary.binary64_crossing](GradientBoundary.lean) allows
+the activation pattern to change within the input box. Its domain is
+the set of **strict inputs**, all real points in the closed box where
+every preactivation in both hidden layers is nonzero. At each such
+input the theorem proves the total derivative with respect to the
+parameters. For every coefficient it returns the smallest closed
+binary64 interval containing all those derivatives together.
+
+With a valid finite model and nonempty input box, `evaluate_iff` gives
+two conditions for success.
+
+* At least one strict input exists.
+* Every coefficient at every strict input stays within the finite
+  binary64 range.
+
+If either fails, the reference evaluator returns `none`. In particular,
+a box lying entirely on an activation plane can have no strict input.
+The result leaves open whether the loss is differentiable at individual
+zeros, including cases where cancellation might make that possible.
+It assigns no derivative to ReLU at zero. A successful result for a
+crossing box therefore has a different domain from the full-box
+guarantee of `--box-complete`.
+
+### Why limits matter
+
+Take x in [0, 1], first preactivation 3x − 1, second preactivation
+equal to the first activation, unit readout, no output bias and target
+−1. Only x in (1/3, 1] is strict. The first weight derivative is 3x²,
+with range (1/3, 3]. The lower endpoint of the least closed interval
+is a limit. Its binary64 encoding after rounding down is
+`0x3fd5555555555555`. Including an inactive derivative on the entire
+left side would incorrectly lower the bound to zero.
+
+For a two-dimensional example, take (x, y) in [−1, 1]², first
+preactivation x + y, second preactivation ReLU(x + y) − 1/2, unit
+readout, no output bias and target 1. Both activation planes cut the
+square. With s = x + y, the second weight derivative is s(s − 3/2)
+on the active side s > 1/2 and zero on the other strict regions. Its
+tight range is [−9/16, 1], with the minimum at s = 3/4. The first bias
+derivative approaches −1 from the active side as s decreases to 1/2.
+The [Lean fixtures](tests/GradientBoundary.lean) check the full table.
+
+### Exact cuts and extrema
+
+1. Enumerate both layers' sign patterns. For each pattern, express the
+   preactivations as signed affine forms and require them all to be
+   strictly positive. The fixed masks give the same six gradient
+   blocks as in the stable sweep.
+2. [Clip the box](GradientClip.lean) one plane at a time using rational
+   coordinates. Keep points on the closed positive side and add exact
+   intersections of segments between opposite signs. Reject a step
+   with no strictly positive point. If all points on the new plane
+   lie on a segment joining two of them, `trim` can keep just those
+   two. It verifies the interpolation in every coordinate before
+   removing any point. The support proof shows that the
+   point list can match or improve every linear objective at every
+   surviving strict input. Each retained point is approachable by
+   strict inputs of that pattern. This last check excludes patterns
+   that are feasible only after replacing strict inequalities by weak
+   ones.
+3. For a product of affine factors, slice through a given input at
+   constant second factor. The first factor can be optimized in either
+   direction on a segment between listed points. Evaluate the quadratic
+   on every such segment, including its interior stationary point when
+   present. Diagonals are safe because the relaxed region is convex.
+4. `exact_candidates` proves coverage and attainability in the closure
+   of the strict gradient values. Taking the closure preserves exactly
+   the same closed interval enclosures. The existing binary64 rounding
+   proof then gives optimality across all patterns.
+
+This is an executable reference algorithm for small problems. It
+enumerates 2^(h+k) masks and starts with 2^n corners. Each cut can add
+quadratically many points and the product sweep considers every pair.
+The Lean theorem applies to arbitrary finite widths. For stable boxes
+the earlier zonotope sweep avoids this enumeration.
+
+### Running the reference check
+
+From the repository root, run
+
+```sh
+lake build GradientBoundary
+python3 experiments/activation_boundaries/check.py
+```
+
+The [Lean driver](experiments/activation_boundaries/Main.lean) runs
+with `lake env lean --run experiments/activation_boundaries/Main.lean`.
+Each line starts with n, h and k, then the same decimal words as
+`--box-complete` for the input bounds, W, b, U, d, v, output bias
+and target. Omit the caller mode. The driver accepts n ≤ 2 and
+h + k ≤ 4. It returns comma-separated lower:upper words or `none`,
+including on malformed or oversized requests.
+
+The [independent check](experiments/activation_boundaries/check.py)
+intersects pairs of lines, finds the edges of each feasible polygon
+and reconstructs the quadratic on each edge. It extrapolates the
+one-sided values from three strict inputs along a segment towards
+the vertex average. This checks the Lean reference program separately
+from the native directed arithmetic tests.
+
+Across 77 requests, 70 tables matched all 873 independently computed
+binary64 endpoint pairs. Seven requests returned the expected
+`none` for invalid inputs, overflow or an empty strict domain.
