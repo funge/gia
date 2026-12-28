@@ -61,30 +61,40 @@ def edge_ranges(data):
         center = tuple(sum(col)/len(vertices) for col in zip(*vertices))
         if any(val(line, center) <= 0 for line in cuts):
             continue
+        stable = all(val(line, pt) > 0 for pt in product(*limits) for line in cuts)
         for line in lines:
             edge = [pt for pt in vertices if val(line, pt) == 0]
             if edge:
                 p, q = min(edge), max(edge)
                 middle = tuple((x+y)/2 for x, y in zip(p, q))
                 samples = [limit(pt, center) for pt in (p, middle, q)]
-                yield [extrema(*map(Q, column)) for column in zip(*samples, strict=True)]
+                yield signs, stable, [extrema(*map(Q, column)) for column in zip(*samples, strict=True)]
 
 
 def expected(data):
     x, w, b, u, d, v, c, t = data
     if any(decode(a) is None for a in [*b, *d, *v, c, t, *(a for row in x+w+u for a in row)]):
-        return "none"
-    edges = list(edge_ranges(data))
+        return "invalid", "none"
+    if any(decode(a) > decode(b) for a, b in x):
+        return "invalid", "none"
+    edges = []
+    masks = set()
+    stable = False
+    for signs, whole, edge in edge_ranges(data):
+        masks.add(signs)
+        stable |= whole
+        edges.append(edge)
     if not edges:
-        return "none"
+        return "0", "none"
+    tag = "stable" if stable else str(len(masks))
     pairs = []
     for col in zip(*edges, strict=True):
         lower = rounded_pair(min(l for l, _ in col))
         upper = rounded_pair(max(u for _, u in col))
         if lower is None or upper is None:
-            return "none"
+            return tag, "none"
         pairs.append(f"{lower[0]}:{upper[1]}")
-    return ",".join(pairs)
+    return tag, ",".join(pairs)
 
 
 def fixtures():
@@ -106,27 +116,72 @@ def fixtures():
         yield f"seed{i}", net(box, [vec(), vec()], vec(), [vec(), vec()], vec(), vec(), *vec())
 
 
-def run(batch):
-    rows = subprocess.run(["lake", "env", "lean", "--run", "experiments/activation_boundaries/Main.lean"],
-                          cwd=ROOT, input="\n".join(batch)+"\n", text=True, capture_output=True,
-                          check=True, timeout=180).stdout.splitlines()
+def request(data):
+    row = request_line(data, 0, 0, 0).split()
+    return " ".join(row[1:4]+row[6:])
+
+
+def run(batch, args=()):
+    cmd = ["lake", "env", "lean", "--run", "experiments/activation_boundaries/Main.lean"]
+    if args:
+        cmd.extend(["--", *args])
+    result = subprocess.run(cmd, cwd=ROOT, input="\n".join(batch)+"\n", text=True,
+                            capture_output=True, timeout=180)
+    assert result.returncode == 0, result.stderr
+    rows = result.stdout.splitlines()
     assert len(rows) == len(batch)
     return rows
 
 
-if __name__ == "__main__":
+def repeated():
+    """Twelve identical first neurons and twelve identity rows.
+
+    Only the first readout weight is nonzero. For a = max(0,x) the
+    residual is a-1 and every output weight derivative is a²-1.
+    """
+    n = 12
+    identity = [[int(i == j) for i in range(n)] for j in range(n)]
+    data = net([(-1, 1)], [(1,)]*n, [0]*n, identity, [1]*n, [1]+[0]*(n-1), 0, 2)
+    # First weight and first row of U have active-side product x(x-1).
+    lower = [Q(-1, 4), -1] + [0]*(2*n-2)
+    lower += [Q(-1, 4)]*n + [-1, -1] + ([0]*(n+1)+[-1])*(n-1) + [-1]
+    answer = ",".join(f"{rounded_pair(q)[0]}:0" for q in lower)
+    return request(data), "2 " + answer
+
+
+def check(adaptive):
     requests, answers = [], []
     for name, data in fixtures():
-        row = request_line(data, 0, 0, 0).split()
-        requests.append(" ".join(row[1:4]+row[6:]))
-        answers.append((name, expected(data)))
-    # Independent Lean interpreters for the small reference cases.
+        tag, pairs = expected(data)
+        requests.append(request(data))
+        answers.append((name, tag + " " + pairs if adaptive else pairs))
+    if adaptive:
+        row, answer = repeated()
+        requests.append(row)
+        answers.append(("repeated", answer))
+    args = ("--adaptive", "--profile") if adaptive else ()
+    # Keep each independent Lean process small.
     with ThreadPoolExecutor(max_workers=4) as pool:
         batches = [requests[i:i+10] for i in range(0, len(requests), 10)]
-        rows = [row for batch in pool.map(run, batches) for row in batch]
-    pairs = 0
+        rows = [row for batch in pool.map(lambda bs: run(bs, args), batches) for row in batch]
+    pairs = unknowns = stable = regions = 0
     for (name, answer), got in zip(answers, rows, strict=True):
         assert got == answer, (name, got, answer)
-        if got != "none":
+        if adaptive:
+            tag, got = got.split()
+            stable += tag == "stable"
+            if tag.isdigit():
+                regions += int(tag)
+        if got == "none":
+            unknowns += 1
+        else:
             pairs += len(got.split(","))
-    print(f"PASS {len(rows)} boundary requests, {pairs} optimal pairs, {rows.count('none')} unknowns")
+    mode = "adaptive" if adaptive else "exhaustive"
+    print(f"PASS {len(rows)} {mode} requests, {pairs} optimal pairs, {unknowns} unknowns")
+    if adaptive:
+        print(f"PASS {stable} direct sweeps, {regions} strict regions from subdivision")
+
+
+if __name__ == "__main__":
+    check(True)
+    check(False)

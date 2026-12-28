@@ -777,3 +777,6 @@ name = "GradientClip"
 
 [[lean_lib]]
 name = "GradientBoundary"
+
+[[lean_lib]]
+name = "GradientSubdivision"

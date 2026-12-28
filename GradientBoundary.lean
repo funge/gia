@@ -107,7 +107,7 @@ private theorem mem_candidates {q : Coord n h k} {z : Ratio} :
 private theorem ratio_val (v : ℚ) : (ratio v).value = v := by
   simp only [ratio,Ratio.value,Int.cast_natCast,Rat.cast_def]
 
-private theorem close_bounds {xs : List Ratio} {V : Set ℝ}
+theorem close_bounds {xs : List Ratio} {V : Set ℝ}
     (hb : ∀ v ∈ V, ∃ a ∈ xs, ∃ b ∈ xs, a.value ≤ v*(scale:ℝ)^7 ∧ v*(scale:ℝ)^7 ≤ b.value) :
     ∀ v ∈ closure V, ∃ a ∈ xs, ∃ b ∈ xs, a.value ≤ v*(scale:ℝ)^7 ∧ v*(scale:ℝ)^7 ≤ b.value := by
   let F := fun a b : Ratio => {v : ℝ | a.value ≤ v*(scale:ℝ)^7 ∧ v*(scale:ℝ)^7 ≤ b.value}
@@ -125,11 +125,17 @@ private theorem close_bounds {xs : List Ratio} {V : Set ℝ}
 
 /-- A candidate can be a one-sided limit. Closing the set of strict
 gradient values retains exactly the same closed interval enclosures. -/
-theorem exact_candidates (hi : InputBox D I) (hm : Represents scale m p t) (q : Coord n h k) :
-    ExactList (candidates (cells m I) q) (closure (rangeOf (regular p D) p t q)) := by
+theorem exact_candidates_of (hi : InputBox D I) (hm : Represents scale m p t)
+    (q : Coord n h k) {xs : List Ratio} (cuts : Pattern h k → List (Factor n))
+    (same : ∀ s, region I (cuts s) = region I (planes m s))
+    (mem : ∀ {z}, z ∈ xs ↔ ∃ s, ∃ v ∈ extrema (points I (cuts s))
+      (forms m s q).1 (forms m s q).2, ratio v = z) :
+    ExactList xs (closure (rangeOf (regular p D) p t q)) := by
   constructor
   · intro z hz
-    obtain ⟨s,v,hv,rfl⟩ := mem_candidates.mp hz
+    obtain ⟨s,v,hv,rfl⟩ := mem.mp hz
+    have hv' := extrema_limit hi.le hv
+    rw [same] at hv'
     let g := fun x => val (forms m s q).1 x * val (forms m s q).2 x
     let f := fun r : ℝ => r/(scale:ℝ)^7
     have hc : Continuous f := by unfold f; fun_prop
@@ -143,22 +149,32 @@ theorem exact_candidates (hi : InputBox D I) (hm : Represents scale m p t) (q : 
       unfold f g
       rw [he,mul_div_cancel_right₀ _ (pow_pos scale_pos 7).ne']
     refine ⟨by simpa [ratio] using v.den_pos, f v,
-      closure_mono sub (mem_closure_image hc.continuousAt (extrema_limit hi.le hv)),?_⟩
+      closure_mono sub (mem_closure_image hc.continuousAt hv'),?_⟩
     rw [ratio_val]
     exact (div_mul_cancel₀ _ (pow_pos scale_pos 7).ne').symm
   apply close_bounds
   rintro _ ⟨y,hy,rfl⟩
   obtain ⟨s,hs⟩ := pattern_cover hi hm hy
-  obtain ⟨l,hl,u,hu,he⟩ := extrema_cover hs (forms m s q).1 (forms m s q).2
-  refine ⟨ratio l,mem_candidates.mpr ⟨s,l,hl,rfl⟩,ratio u,mem_candidates.mpr ⟨s,u,hu,rfl⟩,?_⟩
+  have hs' := hs
+  rw [← same s] at hs'
+  obtain ⟨l,hl,u,hu,he⟩ := extrema_cover hs' (forms m s q).1 (forms m s q).2
+  refine ⟨ratio l,mem.mpr ⟨s,l,hl,rfl⟩,ratio u,mem.mpr ⟨s,u,hu,rfl⟩,?_⟩
   rw [ratio_val,ratio_val,← (pattern_sound hm hy.1 hs).2 q]
   exact he
+
+theorem exact_candidates (hi : InputBox D I) (hm : Represents scale m p t) (q : Coord n h k) :
+    ExactList (candidates (cells m I) q) (closure (rangeOf (regular p D) p t q)) :=
+  exact_candidates_of hi hm q (planes m) (fun _ => rfl) mem_candidates
+
+/-- Round the complete candidate family in the shared coordinate order. -/
+def finish (source : Coord n h k → List Ratio) : Option (List (Bounds Word)) :=
+  (coordinates n h k).mapM fun q => rounded id id (source q)
 
 /-- Exact reference evaluator on validated scaled inputs. Empty regular
 domains and finite-range overflow both return none. -/
 def evaluate (m : Model n h k) (I : Box Int n) : Option (List (Bounds Word)) :=
   let cs := cells m I
-  (coordinates n h k).mapM fun q => rounded id id (candidates cs q)
+  finish (candidates cs)
 
 private theorem fits_closed {V : Set ℝ} : Fits (closure V) ↔ Fits V := by
   constructor
@@ -173,15 +189,18 @@ private theorem tight {V : Set ℝ} {B : Bounds Word} (h : Tightest B (closure V
   exact ⟨l,u,hl,hu,subset_closure.trans hc,fun i j a b hi hj hv =>
     hm i j a b hi hj (closure_minimal hv isClosed_Icc)⟩
 
-theorem evaluate_iff (hi : InputBox D I) (hm : Represents scale m p t) :
-    (∃ R, evaluate m I = some R) ↔ (regular p D).Nonempty ∧ AllFit (regular p D) p t := by
-  simp only [evaluate,map_spec]
+variable {source : Coord n h k → List Ratio}
+
+theorem finish_iff
+    (spec : ∀ q, ExactList (source q) (closure (rangeOf (regular p D) p t q))) :
+    (∃ R, finish source = some R) ↔ (regular p D).Nonempty ∧ AllFit (regular p D) p t := by
+  simp only [finish,map_spec]
   constructor
   · intro h
     constructor
     · obtain ⟨B,hB⟩ := h .bias (GradientOptimal.mem_coordinates _)
-      have he := exact_candidates hi hm .bias
-      cases hx : candidates (cells m I) (.bias) with
+      have he := spec .bias
+      cases hx : source .bias with
       | nil => simp [hx,rounded] at hB
       | cons z zs =>
         rw [hx] at he
@@ -191,26 +210,38 @@ theorem evaluate_iff (hi : InputBox D I) (hm : Represents scale m p t) :
         simp [rangeOf,hn] at hv
     intro q
     obtain ⟨B,hB⟩ := h q (GradientOptimal.mem_coordinates _)
-    exact fits_closed.mp (fits_of_success (exact_candidates hi hm q) hB)
+    exact fits_closed.mp (fits_of_success (spec q) hB)
   rintro ⟨hne,hf⟩ q _
   obtain ⟨B,hB,_⟩ := rounded_complete ((hne.image _).mono subset_closure)
-    (exact_candidates hi hm q) (fits_closed.mpr (hf q))
+    (spec q) (fits_closed.mpr (hf q))
   exact ⟨B,hB⟩
+
+theorem finish_optimal
+    (spec : ∀ q, ExactList (source q) (closure (rangeOf (regular p D) p t q)))
+    {R : List (Bounds Word)} (hr : finish source = some R) :
+    (∀ y ∈ regular p D, HasFDerivAt (ReluTwoHidden.loss y t)
+      (ReluTwoHidden.pairing (ReluTwoHidden.gradient p y t)) p) ∧
+      OptimalTable (regular p D) p t R := by
+  obtain ⟨hne,hf⟩ := (finish_iff spec).mp ⟨R,hr⟩
+  refine ⟨fun y hy => ReluTwoHidden.hasFDerivAt_loss _ _ _ hy.2.1 hy.2.2,?_⟩
+  unfold finish at hr
+  apply List.Forall₂.imp _ (map_pairs hr)
+  intro q B hb
+  obtain ⟨P,hp,h⟩ := rounded_complete ((hne.image _).mono subset_closure)
+    (spec q) (fits_closed.mpr (hf q))
+  cases Option.some.inj (hb.symm.trans hp)
+  exact tight h
+
+theorem evaluate_iff (hi : InputBox D I) (hm : Represents scale m p t) :
+    (∃ R, evaluate m I = some R) ↔ (regular p D).Nonempty ∧ AllFit (regular p D) p t :=
+  finish_iff (exact_candidates hi hm)
 
 theorem evaluate_optimal (hi : InputBox D I) (hm : Represents scale m p t)
     {R : List (Bounds Word)} (hr : evaluate m I = some R) :
     (∀ y ∈ regular p D, HasFDerivAt (ReluTwoHidden.loss y t)
       (ReluTwoHidden.pairing (ReluTwoHidden.gradient p y t)) p) ∧
-      OptimalTable (regular p D) p t R := by
-  obtain ⟨hne,hf⟩ := (evaluate_iff hi hm).mp ⟨R,hr⟩
-  refine ⟨fun y hy => ReluTwoHidden.hasFDerivAt_loss _ _ _ hy.2.1 hy.2.2,?_⟩
-  unfold evaluate at hr
-  apply List.Forall₂.imp _ (map_pairs hr)
-  intro q B hb
-  obtain ⟨P,hp,h⟩ := rounded_complete ((hne.image _).mono subset_closure)
-    (exact_candidates hi hm q) (fits_closed.mpr (hf q))
-  cases Option.some.inj (hb.symm.trans hp)
-  exact tight h
+      OptimalTable (regular p D) p t R :=
+  finish_optimal (exact_candidates hi hm) hr
 
 /-- No stability assumption on the input box. Every coefficient gets
 its least finite binary64 enclosure over all strict inputs together. -/

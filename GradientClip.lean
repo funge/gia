@@ -249,12 +249,49 @@ theorem trim_support (a : Factor n) (hx : Supported ps x) : Supported (trim a ps
     exact ⟨q,List.mem_append.mpr (.inr hq),h.trans h'⟩
   exact ⟨p,List.mem_append.mpr (.inl (by simp [hp,hz])),h⟩
 
+/-- Keep only regions with a strict positive witness. If the other
+side is absent, the closed geometry survives unchanged, including
+any points on the plane. Only a genuine crossing needs intersections. -/
+def advance (a : Factor n) (ps : List (Point n)) : List (Point n) :=
+  if ps.any (fun p => decide (0 < eval a p)) then
+    if ps.any (fun p => decide (eval a p < 0)) then trim a (clip a ps).dedup
+    else ps
+  else []
+
+theorem advance_sub (a : Factor n) : advance a ps ⊆ clip a ps := by
+  intro p hp
+  unfold advance at hp
+  split at hp
+  · rename_i yes
+    split at hp
+    · exact List.mem_dedup.mp (trim_sub a hp)
+    rename_i no
+    simp only [List.any_eq_true,decide_eq_true_eq] at yes no
+    obtain ⟨q,hq,h⟩ := yes
+    apply mem_clip.mpr
+    exact ⟨⟨q,hq,by rw [← eval_eq,Rat.cast_pos]; exact h⟩,
+      .inl ⟨hp,by rw [← eval_eq,Rat.cast_nonneg]; exact le_of_not_gt (fun r => no ⟨p,hp,r⟩)⟩⟩
+  contradiction
+
+theorem advance_support (hx : Supported ps x) (a : Factor n) (hp : 0 < val a x) :
+    Supported (advance a ps) x := by
+  have h := clip_support hx a hp
+  obtain ⟨p,hp',_⟩ := h (slope a)
+  obtain ⟨q,hq,he⟩ := (mem_clip.mp hp').1
+  rw [← eval_eq,Rat.cast_pos] at he
+  unfold advance
+  rw [if_pos (List.any_eq_true.mpr ⟨q,hq,decide_eq_true he⟩)]
+  split
+  · apply trim_support
+    simpa only [Supported,List.mem_dedup] using h
+  exact hx
+
 def corners (I : Box Int n) : List (Point n) :=
   (GradientEdge.sides n).map fun s i => if s i then (I i).hi else (I i).lo
 
 def points (I : Box Int n) : List (Factor n) → List (Point n)
   | [] => (corners I).dedup
-  | a::as => trim a (clip a (points I as)).dedup
+  | a::as => advance a (points I as)
 
 def region (I : Box Int n) (fs : List (Factor n)) : Set (Vec n) :=
   {x | x ∈ Set.Icc (low I) (high I) ∧ ∀ a ∈ fs, 0 < val a x}
@@ -277,10 +314,8 @@ theorem support (hx : x ∈ region I fs) : Supported (points I fs) x := by
     simp only [Rat.cast_intCast]
     exact mul_le_mul_of_nonpos_left (hx.1.1 i) (le_of_not_gt (by assumption))
   | cons a as ih =>
-    have h := clip_support (ih ⟨hx.1,fun f hf => hx.2 f (List.mem_cons_of_mem a hf)⟩)
+    exact advance_support (ih ⟨hx.1,fun f hf => hx.2 f (List.mem_cons_of_mem a hf)⟩)
       a (hx.2 a List.mem_cons_self)
-    apply trim_support
-    simpa only [Supported,List.mem_dedup] using h
 
 theorem mix_relaxed {y : Vec n} (hx : x ∈ relaxed I fs) (hy : y ∈ relaxed I fs)
     {t : ℝ} (ht : t ∈ Set.Icc (0:ℝ) 1) : mix x y t ∈ relaxed I fs := by
@@ -315,7 +350,7 @@ theorem points_valid (hi : low I ≤ high I) {p : Point n} (hp : p ∈ points I 
     constructor <;> intro i <;> simp only [real] <;> split <;> simp only [Rat.cast_intCast] <;>
       first | exact hi i | exact le_rfl
   | cons a as ih =>
-    obtain ⟨⟨r,hr,hr'⟩,h⟩ := mem_clip.mp (List.mem_dedup.mp (trim_sub a hp))
+    obtain ⟨⟨r,hr,hr'⟩,h⟩ := mem_clip.mp (advance_sub a hp)
     obtain ⟨hv,hs⟩ := ih hr
     have hc : Continuous (val a) := by unfold val LinearModelInference.predict dot; fun_prop
     obtain ⟨y,hy,hy'⟩ := mem_closure_iff.mp (approachable hs hv) _
