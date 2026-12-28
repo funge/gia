@@ -149,7 +149,9 @@ def repeated():
     return request(data), "2 " + answer
 
 
-def check(adaptive):
+def check(mode):
+    adaptive = mode != "exhaustive"
+    prune = mode == "pruned"
     requests, answers = [], []
     for name, data in fixtures():
         tag, pairs = expected(data)
@@ -159,13 +161,29 @@ def check(adaptive):
         row, answer = repeated()
         requests.append(row)
         answers.append(("repeated", answer))
-    args = ("--adaptive", "--profile") if adaptive else ()
+    args = ("--" + mode, "--profile") if adaptive else ()
     # Keep each independent Lean process small.
     with ThreadPoolExecutor(max_workers=4) as pool:
         batches = [requests[i:i+10] for i in range(0, len(requests), 10)]
         rows = [row for batch in pool.map(lambda bs: run(bs, args), batches) for row in batch]
     pairs = unknowns = stable = regions = 0
-    for (name, answer), got in zip(answers, rows, strict=True):
+    jobs = skipped = possible = tested = solved = 0
+    for line, (name, answer), got in zip(requests, answers, rows, strict=True):
+        if prune:
+            tag, output = got.split()
+            if tag not in ("invalid", "stable"):
+                count, skip, total, tests, solves = map(int, tag.split(":"))
+                got = f"{count} {output}"
+                n, h, k = map(int, line.split()[:3])
+                size = h*(n+1) + k*(h+2) + 1
+                assert 0 <= skip <= size*count and 0 <= solves <= tests <= total
+                if name == "oblique":
+                    assert (count, skip, total, tests, solves) == (3, 19, 84, 6, 4)
+                jobs += size*count
+                skipped += skip
+                possible += total
+                tested += tests
+                solved += solves
         assert got == answer, (name, got, answer)
         if adaptive:
             tag, got = got.split()
@@ -176,12 +194,30 @@ def check(adaptive):
             unknowns += 1
         else:
             pairs += len(got.split(","))
-    mode = "adaptive" if adaptive else "exhaustive"
     print(f"PASS {len(rows)} {mode} requests, {pairs} optimal pairs, {unknowns} unknowns")
+    if prune:
+        print(f"Skipped {skipped}/{jobs} region-coefficient pairs, "
+              f"tested {tested}/{possible} segments, solved {solved} quadratics")
     if adaptive:
         print(f"PASS {stable} direct sweeps, {regions} strict regions from subdivision")
 
 
+def check_plain():
+    """Exercise the proved evaluator without the driver's work counters."""
+    data = dict(fixtures())
+    data["cross_overflow"] = net([(-1, 1)], [(1,)], [0], [(1,)], [1],
+                                 [float.fromhex("0x1.fffffffffffffp1023")], 0, 0)
+    names = ["quadratic", "oblique", "correlated", "pinned", "third", "tiny",
+             "cross_overflow", "reversed", "nan"]
+    assert expected(data["cross_overflow"]) == ("2", "none")
+    rows = run([request(data[name]) for name in names], ("--pruned",))
+    for name, row in zip(names, rows, strict=True):
+        assert row == expected(data[name])[1], (name, row)
+    print(f"PASS {len(rows)} unprofiled pruning checks, including crossing overflow")
+
+
 if __name__ == "__main__":
-    check(True)
-    check(False)
+    check_plain()
+    check("pruned")
+    check("adaptive")
+    check("exhaustive")

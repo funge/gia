@@ -1,11 +1,26 @@
-import GradientSubdivision
+import GradientPruning
 
 open GeneralizedIntervalArithmetic
 open HardwareAddition GradientInterior GradientBoundary
 
+/-- Gather work counts while evaluating each coefficient once. The
+profile is observational and does not enter either pruning test. -/
+private def profiled {n h k : ℕ} (cs : List (Cell n h k)) :=
+  let qs := GradientOptimal.coordinates n h k
+  let states := qs.map fun q => GradientPruning.search (GradientPruning.regions cs q)
+  let possible := qs.length * (cs.map fun c =>
+    c.vertices.length * (c.vertices.length - 1) / 2).sum
+  let counts := states.filterMap id
+  let skips := (counts.map (·.skipped)).sum
+  let tests := (counts.map (·.tested)).sum
+  let solves := (counts.map (·.solved)).sum
+  let table := states.mapM fun s =>
+    GradientRational.rounded id id (GradientPruning.endpoints s)
+  (s!"{cs.length}:{skips}:{possible}:{tests}:{solves}",table)
+
 /-- Small reference requests in decimal binary64 words. Bound only the
 experimental driver because clipping can generate many diagonals. -/
-private def run (adaptive profile : Bool) (line : String) : Option String := do
+private def run (adaptive prune profile : Bool) (line : String) : Option String := do
   let n::h::k::words ← ((line.trim.splitOn " ").filter (· != "")).mapM String.toNat? | none
   guard (n ≤ 2 && h+k ≤ (if adaptive then 24 else 4))
   let w0 := 2*n
@@ -21,25 +36,27 @@ private def run (adaptive profile : Bool) (line : String) : Option String := do
   let m := GradientOptimal.model id (fun (j : Fin h) (i : Fin n) => a[w0+j.val*n+i.val]!)
     (fun j => a[b0+j.val]!) (fun (l : Fin k) j => a[u0+l.val*h+j.val]!)
     (fun l => a[d0+l.val]!) (fun l => a[d0+k+l.val]!) a[c0]! a[c0+1]!
-  let (tag, result) := if adaptive then
-    let plan := GradientSubdivision.plan (M := Id) m X
-    let tag := match plan with
-      | .stable _ => "stable"
-      | .divided cs => toString cs.length
-    (tag,finish (GradientSubdivision.source X plan))
-  else ("reference",evaluate m X)
+  let (tag, result) := if prune && !profile then ("",GradientPruning.evaluate m X)
+    else if adaptive then
+      let plan := GradientSubdivision.plan (M := Id) m X
+      match plan with
+      | .stable _ => ("stable",finish (GradientSubdivision.source X plan))
+      | .divided cs =>
+        if prune then profiled cs else (toString cs.length,finish (candidates cs))
+    else ("reference",evaluate m X)
   let pairs := match result with
     | none => "none"
     | some table => String.intercalate "," (table.map fun r => s!"{r.lo}:{r.hi}")
   return if profile then tag ++ " " ++ pairs else pairs
 
 def main (args : List String) : IO Unit := do
-  let profile := args == ["--adaptive","--profile"]
-  let adaptive := profile || args == ["--adaptive"]
+  let profile := args == ["--adaptive","--profile"] || args == ["--pruned","--profile"]
+  let prune := args == ["--pruned"] || args == ["--pruned","--profile"]
+  let adaptive := profile || prune || args == ["--adaptive"]
   unless adaptive || args.isEmpty do
-    throw (IO.userError "expected [--adaptive [--profile]]")
+    throw (IO.userError "expected [--adaptive|--pruned [--profile]]")
   let input ← IO.getStdin
   repeat
     let line ← input.getLine
     if line.isEmpty then break
-    IO.println ((run adaptive profile line).getD (if profile then "invalid none" else "none"))
+    IO.println ((run adaptive prune profile line).getD (if profile then "invalid none" else "none"))

@@ -780,3 +780,6 @@ name = "GradientBoundary"
 
 [[lean_lib]]
 name = "GradientSubdivision"
+
+[[lean_lib]]
+name = "GradientPruning"

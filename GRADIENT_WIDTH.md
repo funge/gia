@@ -1647,7 +1647,7 @@ the earlier zonotope sweep avoids this enumeration.
 From the repository root, run
 
 ```sh
-lake build GradientSubdivision
+lake build GradientPruning
 python3 experiments/activation_boundaries/check.py
 ```
 
@@ -1720,7 +1720,7 @@ Use the same requests as the exhaustive driver. The separator passes
 the remaining flags through Lean to the program.
 
 ```sh
-lake build GradientSubdivision
+lake build GradientPruning
 lake env lean --run experiments/activation_boundaries/Main.lean -- --adaptive --profile
 ```
 
@@ -1772,3 +1772,104 @@ successful requests and seven expected unknowns. The exhaustive check
 matched all 873 pairs and seven unknowns on the original 77 requests.
 Both checks exercise the Lean reference driver independently of the
 native arithmetic adapter.
+
+## Certified branch-and-bound with extremum witnesses
+
+[GradientPruning.binary64_pruning](GradientPruning.lean) proves that
+skipping work on feasible activation regions preserves the least
+binary64 enclosure of each parameter derivative. The strict-input
+domain, one-sided limits and success conditions are the same as for
+adaptive subdivision. Stable boxes still take the direct zonotope
+path. The new search runs after subdivision has constructed the
+feasible regions, before the quadratic segment sweeps.
+
+### When is it safe to skip a region?
+
+The search treats each gradient coefficient separately. On each
+region its value is a product of two affine factors, with the common
+positive scale from the rational evaluator. Cache both factor values
+at each listed point. Initialize L and U to the least and greatest
+**products at the same point** across all regions. Each such value is
+a witness on a constant segment. At a boundary the witness can be a
+limit approached from its own strict region.
+
+For a region, form the independent ranges of the two factors and
+multiply them using the four-corner interval product. If this entire
+outer bound lies in [L, U], including equality, skip the region for
+that coefficient. The bound can overestimate the product because the
+two factors depend on the same input. That can cost extra work, but
+only genuine witnesses can change L or U.
+
+For the remaining regions, examine each unordered pair of distinct
+listed points once. Write (a, b) and (c, d) for the factor values at
+the two ends. The product along their segment is
+
+```
+(1 − t)² ab + 2t(1 − t) (ad + bc)/2 + t² cd,    0 ≤ t ≤ 1.
+```
+
+The three weights are nonnegative and sum to one. The two endpoint
+products already lie in [L, U]. If the middle Bernstein coefficient
+(ad + bc)/2 does too, the segment cannot improve either extremum.
+Otherwise the search solves the quadratic exactly and updates the
+witnesses before continuing. The middle coefficient itself need
+never be attained.
+
+For example, consider two segments with factor pairs (1, 0) to (0, 1)
+and (1/2, 0) to (0, 1/2). Every vertex product is zero. The first
+segment gives a maximum of 1/4 at t = 1/2. This suffices to discard
+the second segment's entire region because its independent product
+bound is [0, 1/4]. In reverse order both quadratics are solved and
+the final range is still [0, 1/4]. The [Lean fixture](tests/GradientPruning.lean)
+checks both orders.
+
+`search_spec` proves that both returned endpoints come from the full
+candidate family and bound every member of that family. `pruned_exact`
+transfers coverage and attainability in the closure to just those two
+values. Binary64 rounding happens after the search. An empty strict
+domain supplies no initial witnesses and returns `none`. An extremum
+beyond the finite range also returns `none`.
+
+### Running and measuring pruning
+
+```sh
+lake build GradientPruning
+lake env lean --run experiments/activation_boundaries/Main.lean -- --pruned --profile
+python3 experiments/activation_boundaries/check.py
+```
+
+Use the same input as `--adaptive`, with the same experimental limits.
+Omit `--profile` for just pairs or `none`. The profile for a subdivided
+request starts with five colon-separated counts, in order.
+
+1. Strict regions.
+2. Region and coefficient combinations skipped by the independent bound.
+3. Possible unordered segments summed over all regions and coefficients.
+4. Segments tested against the middle coefficient.
+5. Exact quadratic solves.
+
+The `stable` and `invalid` tags retain their earlier meanings. Counters
+measure work in the Lean reference program. They exclude construction
+of the regions, vertex evaluations and the final rounding step.
+
+Across 78 requests the pruned evaluator matched 1,066 independently
+checked pairs and seven expected unknowns. Of the 3,275 combinations
+of region and coefficient, 3,038 needed no segment sweep. Of 15,338
+possible segments, 1,168 reached the middle-coefficient test and 231
+needed an exact quadratic solve. In the oblique example, 19 of 21
+region and coefficient combinations were skipped and four of 84
+possible segments needed a solve.
+
+| Fixture | Adaptive ms | Pruned ms |
+| --- | ---: | ---: |
+| correlated | 48.1 | 24.7 |
+| seed1 | 1,204.4 | 273.5 |
+| seed6 | 46.7 | 27.5 |
+| oblique | 73.5 | 20.4 |
+
+These are paired arm64 Lean interpreter measurements from the same
+run with the same endpoints, without profiling. Times include parsing
+and formatting and exclude startup. Each entry is the median of three
+runs after a warm-up, alternating order with other checks running.
+The comparison includes caching affine values and eliminating repeated
+and reversed pairs. It does not isolate the cost of each pruning test.
