@@ -2198,3 +2198,114 @@ These paired arm64 Lean interpreter measurements used the same
 warm-up, alternating order and median of three as above. All output
 words matched. Timings include parsing and formatting, exclude startup
 and were collected while other checks were running.
+
+## Quadratic dependence in subtree bounds
+
+For a weight derivative the residual and its other factor depend on
+the same input. For example, on the positive half of `folded_product`
+the output derivative is x(x−1) for x in [0,1]. Independent multiplication
+gives [−1,0]. Both endpoints of the input interval give zero, yet
+the minimum is −1/4 at x = 1/2. The negative half already supplies
+witnesses for [−1/4,0]. The quadratic screen can retire this coordinate
+before splitting the positive half.
+
+A [two-dimensional check](tests/GradientSubtree.lean) keeps a
+nonzero remainder even after extracting the dependence on x. For
+x in [0,1] and y in [0,1/8], the output weight product x(1−x+y)
+has upper bound 9/8 by independent multiplication. The new bound is
+81/256, attained at (9/16,1/8). The fixture also checks the negative
+of this product in each hidden weight block.
+
+### A strip in the plane of the two factors
+
+The [rational screen](GradientSubtreeQuadratic.lean) uses the shared
+affine forms for an input or activation a and the residual e. Choose
+a slope r and bound two quantities on the current clipped geometry.
+
+* X encloses a.
+* D encloses d = e − ra. Evaluate the **difference of the affine
+  parts** at each listed point, then add the residual remainder
+  minus r times the remainder of a.
+
+For fixed a the product a(ra + d) is affine in d. Its two extreme
+values over D occur at the ends of D, in either order. Along each
+edge the [one-variable solver](GradientProduct.lean) checks both
+endpoints of X and the clamped stationary point. A singleton D
+needs just one solve. This takes a linear scan of the listed points
+and at most two quadratic solves per distinct product, without
+enumerating point pairs.
+
+The implementation picks the secant between points minimizing and
+maximizing the affine part of a, using zero slope for zero span.
+All listed points contribute to D, including those off the secant.
+The slope only affects tightness. The proofs cover every rational r.
+
+* `strip_exact` proves both endpoints are attained on the relaxed
+  strip. The strip can include factor pairs that no network input
+  realizes. Its extrema therefore supply no new witnesses.
+* `productBound_sound` covers shared forms with unresolved terms.
+  The first two weight blocks multiply this product by the interval
+  of gated coefficients. The output weights use it directly. Biases
+  keep their affine bounds.
+* `quadratic_sound` and `quadratic_inside` prove enclosure and
+  containment in the affine screen at the same node. The screen
+  intersects both bounds, retaining the affine result on an empty
+  intersection. A feasible strict input belongs to both bounds.
+* [`quadratic_eq`](GradientSubtree.lean) proves identical optional
+  binary64 tables on ordered boxes. The strict input domain,
+  treatment of one-sided limits and final rounding are unchanged.
+
+### Search work and cost
+
+```sh
+lake build GradientSubtree
+lake env lean --run experiments/activation_boundaries/Main.lean -- --quadratic --profile
+python3 experiments/activation_boundaries/check.py
+```
+
+The mode is opt-in. It uses the same input and profile fields as
+`--affine`. It skips products for retired coordinates and affine
+bounds already covered by witnesses. Repeated products with the
+same input or first activation are cached on demand at each screen.
+
+On 90 requests, each mode matched the independent reference on
+1,258 optimal endpoint pairs and seven expected unknowns. Both
+used 16 direct sweeps.
+
+| Work on divided boxes | Affine | Quadratic |
+| --- | ---: | ---: |
+| Strict regions visited out of 265 | 231 | 229 |
+| Two-sided splits expanded | 186 | 185 |
+| Subtrees skipped | 10 | 11 |
+| Coordinates arriving at leaves | 3,388 | 3,367 |
+| Exact region searches | 2,058 | 2,008 |
+
+In `quadratic_skip`, the last rectangle has x > 5/8 and y < 1.
+Earlier regions already witness the ranges of x(x−1) and
+(x−5/8)(x−1) there. Certifying both lets the traversal skip the
+cut at y = 1/4 and both its children. It visits four of six regions
+and runs 31 exact searches instead of 48. In `folded_product` both
+modes visit all four regions, but exact searches
+drop from 28 to 20.
+
+| Fixture | Affine ms | Quadratic ms |
+| --- | ---: | ---: |
+| folded_product | 17.7 | 16.7 |
+| quadratic_skip | 109.1 | 77.8 |
+| shared_delta | 55.1 | 58.7 |
+| oblique | 12.1 | 14.5 |
+| symmetric | 307.0 | 310.8 |
+
+Across 48 seeded networks, 11 needed fewer exact region searches
+and 37 tied. The count fell from 1,427 to 1,402. On these small
+cases the arithmetic generally cost more than it saved. The sums
+of per-case medians were 2.02 seconds for affine and 2.24 seconds
+for quadratic. A separate three-run comparison gave 2.48 and
+2.72 seconds. The quadratic mode was faster on two seeded cases
+in the five-run comparison and six in the three-run comparison.
+
+The table uses paired arm64 Lean interpreter measurements with
+one warm-up per mode, alternating order and medians of five runs.
+They include parsing and formatting, exclude startup and ran
+alongside project checks. All output words matched. These timings
+are illustrative and vary with load.

@@ -239,6 +239,11 @@ preserve cancellation through the second preactivations, residual and
 backward coefficients. On a clipped region with a strict completion,
 every gradient bound used for pruning is at least as tight as the
 independent interval bound. The returned words remain identical.
+The optional [quadratic screen](GRADIENT_WIDTH.md#quadratic-dependence-in-subtree-bounds)
+bounds each weight product along a shared affine direction and checks
+its interior stationary points. Lean proves the resulting pruning
+intervals lie inside the affine bounds and the final binary64 table
+is unchanged.
 
 ### Proved examples
 

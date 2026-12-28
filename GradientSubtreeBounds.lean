@@ -17,21 +17,18 @@ variable {n h k r : ℕ} {I : Box Int n} {m : Model n h k}
 private theorem get {α : Type} (f : Fin n → α) (i : Fin n) : (Vector.ofFn f)[i] = f i :=
   Vector.getElem_ofFn i.isLt
 
-/-- Bound a linear objective on the current clipped geometry. The empty
-case is unreachable for a supported input. -/
-def extent (a : Factor n) : List (Point n) → QInterval
+def spanOf {α : Type} (f : α → ℚ) : List α → QInterval
   | [] => .point 0
-  | p::ps => ps.foldl (fun b q => b.hull (.point (GradientClip.eval a q))) (.point (GradientClip.eval a p))
+  | p::ps => ps.foldl (fun b q => b.hull (.point (f q))) (.point (f p))
 
-private theorem extent_mem (a : Factor n) {p : Point n} (hp : p ∈ ps) :
-    (extent a ps).Contains (val a (real p)) := by
-  rw [← eval_eq]
+theorem spanOf_mem {α : Type} {ps : List α} (f : α → ℚ) {p : α} (hp : p ∈ ps) :
+    (spanOf f ps).Contains (f p) := by
   cases ps with
   | nil => contradiction
   | cons q qs =>
-    have aux (rs : List (Point n)) (b : QInterval)
-        (h : b.Contains (GradientClip.eval a p) ∨ p ∈ rs) :
-        (rs.foldl (fun c z => c.hull (.point (GradientClip.eval a z))) b).Contains (GradientClip.eval a p) := by
+    have aux (rs : List α) (b : QInterval)
+        (h : b.Contains (f p) ∨ p ∈ rs) :
+        (rs.foldl (fun c z => c.hull (.point (f z))) b).Contains (f p) := by
       induction rs generalizing b with
       | nil => simpa using h
       | cons z zs ih =>
@@ -46,6 +43,15 @@ private theorem extent_mem (a : Factor n) {p : Point n} (hp : p ∈ ps) :
     · exact .inl ⟨le_rfl,le_rfl⟩
     exact .inr h
 
+/-- Bound a linear objective on the current clipped geometry. The empty
+case is unreachable for a supported input. -/
+def extent (a : Factor n) (ps : List (Point n)) := spanOf (GradientClip.eval a) ps
+
+private theorem extent_mem (a : Factor n) {p : Point n} (hp : p ∈ ps) :
+    (extent a ps).Contains (val a (real p)) := by
+  rw [← eval_eq]
+  exact spanOf_mem _ hp
+
 theorem extent_sound (hx : Supported ps x) (a : Factor n) :
     (extent a ps).Contains (val a x) := by
   obtain ⟨p,hp,hl⟩ := hx (-slope a)
@@ -57,7 +63,7 @@ theorem extent_sound (hx : Supported ps x) (a : Factor n) :
 
 def fixed (c : Int) := QInterval.point c
 
-private theorem fixed_mem (c : Int) : (fixed c).Contains c := by
+theorem fixed_mem (c : Int) : (fixed c).Contains c := by
   simp [fixed,QInterval.Contains,QInterval.point]
 
 def weighted (w : Fin r → Int) (c : Int) (a : Fin r → QInterval) : QInterval :=
@@ -65,7 +71,7 @@ def weighted (w : Fin r → Int) (c : Int) (a : Fin r → QInterval) : QInterval
   ⟨(∑ i : Fin r, v[i].lo) + c, (∑ i : Fin r, v[i].hi) + c,
     add_le_add_right (Finset.sum_le_sum fun i _ => v[i].ordered) _⟩
 
-private theorem weighted_mem (w : Fin r → Int) (c : Int)
+theorem weighted_mem (w : Fin r → Int) (c : Int)
     {a : Fin r → QInterval} {f : Fin r → Factor n} (ha : ∀ i, (a i).Contains (val (f i) x)) :
     (weighted w c a).Contains (val (linear w c f) x) := by
   have h (i) := mul_encloses (fixed_mem (w i)) (ha i)
@@ -86,7 +92,7 @@ private theorem gate_mem {b : Bool} {a : Factor n} {z : QInterval}
   cases b <;> simp [signed,times_val] at hs <;>
     simpa [gate,const_val,hs.le] using h
 
-private theorem mask_mem {b : Bool} {a f : Factor n} {z d : QInterval}
+theorem mask_mem {b : Bool} {a f : Factor n} {z d : QInterval}
     (hz : z.Contains (val a x)) (hs : 0 < val (signed b a) x)
     (hd : d.Contains (val f x)) :
     (masked z d).Contains (val (if b then f else constant 0) x) := by
@@ -129,7 +135,7 @@ def rectify (z : QInterval) (f : Shared n) : Shared n :=
   else if 0 ≤ z.lo then f
   else ⟨constant 0,z.maximum (fixed 0)⟩
 
-private theorem pure_tracks (a : Factor n) : (pureForm a).Tracks x (val a x) := by
+theorem pure_tracks (a : Factor n) : (pureForm a).Tracks x (val a x) := by
   simp [Shared.Tracks,pureForm,fixed,QInterval.Contains,QInterval.point]
 
 theorem rectify_tracks {a : Factor n} {b : Bool} {f : Shared n} {z : QInterval}
@@ -173,20 +179,26 @@ def secondForms (m : Model n h k) (z : Vector QInterval h) :=
 
 /-- Combine first, then range the resulting affine part over the
 clipped points. The readout uses the same rule a second time. -/
-def sharedForward (m : Model n h k) (ps : List (Point n)) (z : Vector QInterval h) :=
+def sharedData (m : Model n h k) (ps : List (Point n)) (z : Vector QInterval h) :=
   let f := secondForms m z
   let u := Vector.ofFn fun l : Fin k => f[l].bounds ps
   let b := Vector.ofFn fun l : Fin k => rectify u[l] f[l]
   let e := combine m.v (m.offset*scale^3) fun l => b[l]
-  (u,e.bounds ps)
+  (u,b,e)
 
-theorem sharedForward_sound {z : Vector QInterval h} (hx : Supported ps x)
+def sharedForward (m : Model n h k) (ps : List (Point n)) (z : Vector QInterval h) :=
+  let out := sharedData m ps z
+  (out.1,out.2.2.bounds ps)
+
+theorem sharedData_sound {z : Vector QInterval h} (hx : Supported ps x)
     (h₁ : ∀ j, 0 < val (signed (s.1 j) (first m j)) x)
     (h₂ : ∀ l, 0 < val (signed (s.2 l) (second m s l)) x)
     (hz : ∀ j : Fin h, z[j].Contains (val (first m j) x)) :
-    let out := sharedForward m ps z
+    let out := sharedData m ps z
     (∀ l : Fin k, out.1[l].Contains (val (second m s l) x)) ∧
-    out.2.Contains (val (linear m.v (m.offset*scale^3)
+    (∀ j : Fin h, (firstForms m z)[j].Tracks x (val (gate (s.1 j) (first m j)).2 x)) ∧
+    (∀ l : Fin k, out.2.1[l].Tracks x (val (gate (s.2 l) (second m s l)).2 x)) ∧
+    out.2.2.Tracks x (val (linear m.v (m.offset*scale^3)
       fun l => (gate (s.2 l) (second m s l)).2) x) := by
   have ha (j : Fin h) : (firstForms m z)[j].Tracks x (val (gate (s.1 j) (first m j)).2 x) := by
     simp only [firstForms,get]
@@ -196,8 +208,20 @@ theorem sharedForward_sound {z : Vector QInterval h} (hx : Supported ps x)
     simp only [f,secondForms,get]
     exact combine_tracks _ _ ha
   have hu (l : Fin k) := (hf l).encloses hx
-  simp only [sharedForward,get]
-  exact ⟨hu,(combine_tracks _ _ (fun l => rectify_tracks (hu l) (h₂ l) (hf l))).encloses hx⟩
+  have hb (l : Fin k) := rectify_tracks (hu l) (h₂ l) (hf l)
+  simp only [sharedData,get]
+  exact ⟨hu,ha,hb,combine_tracks _ _ hb⟩
+
+theorem sharedForward_sound {z : Vector QInterval h} (hx : Supported ps x)
+    (h₁ : ∀ j, 0 < val (signed (s.1 j) (first m j)) x)
+    (h₂ : ∀ l, 0 < val (signed (s.2 l) (second m s l)) x)
+    (hz : ∀ j : Fin h, z[j].Contains (val (first m j) x)) :
+    let out := sharedForward m ps z
+    (∀ l : Fin k, out.1[l].Contains (val (second m s l) x)) ∧
+    out.2.Contains (val (linear m.v (m.offset*scale^3)
+      fun l => (gate (s.2 l) (second m s l)).2) x) := by
+  obtain ⟨hu,_,_,he⟩ := sharedData_sound hx h₁ h₂ hz
+  exact ⟨hu,he.encloses hx⟩
 
 private theorem extent_witness (a : Factor n) (hne : ps ≠ []) :
     (∃ p ∈ ps, GradientClip.eval a p = (extent a ps).lo) ∧
@@ -284,7 +308,7 @@ theorem second_exact (hi : low I ≤ high I) (hn : (region I fs).Nonempty)
   have eq (a : Factor n) : (pureForm a).bounds (points I fs) = extent a (points I fs) := by
     simp [pureForm,Shared.bounds,QInterval.add,fixed,QInterval.point]
   change GradientWidth.Exact _ _ (sharedForward m (points I fs) z).1[l]
-  simp only [sharedForward,get,hf,eq]
+  simp only [sharedForward,sharedData,get,hf,eq]
   exact extent_exact hi hn _
 
 /-- The same residual multiplies every second-layer delta. Sum the
@@ -316,14 +340,10 @@ private def forwardRanges (shared : Bool) (m : Model n h k) (ps : List (Point n)
     let u := Vector.ofFn fun l => weighted (m.U l) (m.d l*scale^2) fun j => a[j]
     (u,weighted m.v (m.offset*scale^3) fun l => u[l].maximum (fixed 0))
 
-/-- A single rational forward/backward pass over a partial region.
-The resulting box is used only to reject subtrees. -/
 @[inline]
-def envelope (m : Model n h k) (ps : List (Point n)) (shared : Bool := false) :
+def assemble (m : Model n h k) (ps : List (Point n)) (shared : Bool)
+    (z a : Vector QInterval h) (out : Vector QInterval k × QInterval) :
     Lookup (Coord n h k) QInterval :=
-  let z := Vector.ofFn fun j => extent (first m j) ps
-  let a := Vector.ofFn fun j : Fin h => z[j].maximum (fixed 0)
-  let out := forwardRanges shared m ps z a
   let u := out.1
   let e := out.2
   let d := Vector.ofFn fun l : Fin k => masked u[l] ((fixed (m.v l)).mul e)
@@ -337,6 +357,16 @@ def envelope (m : Model n h k) (ps : List (Point n)) (shared : Bool := false) :
     | .bias₂ l => d[l].mul (fixed (scale^2))
     | .output l => e.mul (u[l].maximum (fixed 0))
     | .bias => e.mul (fixed (scale^3))⟩
+
+/-- A single rational forward/backward pass over a partial region.
+The resulting box is used only to reject subtrees. -/
+@[inline]
+def envelope (m : Model n h k) (ps : List (Point n)) (shared : Bool := false) :
+    Lookup (Coord n h k) QInterval :=
+  let z := Vector.ofFn fun j => extent (first m j) ps
+  let a := Vector.ofFn fun j : Fin h => z[j].maximum (fixed 0)
+  let out := forwardRanges shared m ps z a
+  assemble m ps shared z a out
 
 noncomputable def objective (m : Model n h k) (s : Pattern h k) (x : Vec n) (q : Coord n h k) :=
   val (forms m s q).1 x * val (forms m s q).2 x

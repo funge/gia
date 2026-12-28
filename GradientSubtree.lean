@@ -1,4 +1,4 @@
-import GradientSubtreeBounds
+import GradientSubtreeQuadratic
 
 namespace GeneralizedIntervalArithmetic.GradientSubtree
 open HardwareAddition GradientRational GradientClip GradientBox GradientInterior
@@ -52,6 +52,7 @@ inductive Mode where
   | whole
   | selective
   | affine
+  | quadratic
   deriving DecidableEq
 
 /-- Branch-local work. The incumbent in State is shared by siblings. -/
@@ -73,8 +74,22 @@ def dominated (m : Model n h k) (ps : List (Point n)) (b : State n h k) : Bool :
     (GradientOptimal.coordinates n h k).all fun q =>
       contained (box.get q) (t.get q)
 
+@[inline]
+private def screenBounds (mode : Mode) (m : Model n h k) (ps : List (Point n))
+    (t : Table n h k) : Table n h k :=
+  if mode = .quadratic then quadraticEnvelope m ps (fun q old => contained old (t.get q))
+  else envelope m ps (decide (mode = .affine))
+
+private theorem screenBounds_sound (mode : Mode) (hx : Supported ps x) (hs : x ∈ region I (planes m s))
+    (t : Table n h k) (q : Coord n h k) :
+    ((screenBounds mode m ps t).get q).Contains (objective m s x q) := by
+  unfold screenBounds
+  split
+  · exact quadratic_sound hx hs q _
+  exact envelope_sound hx hs q _
+
 /-- A disabled test is the identity. At a crossing any mode may
-retire the entire subtree. Selective and affine modes also check
+retire the entire subtree. All coordinate-selective modes check
 coordinates before starting a leaf solve. -/
 @[inline]
 def screen (mode : Mode) (test : Bool) (m : Model n h k) (ps : List (Point n))
@@ -85,7 +100,7 @@ def screen (mode : Mode) (test : Bool) (m : Model n h k) (ps : List (Point n))
     match b.best with
     | none => live
     | some t =>
-      let box := envelope m ps (decide (mode = .affine))
+      let box := screenBounds mode m ps t
       cache fun q => live.get q && !contained (box.get q) (t.get q)
 
 def solve (c : GradientBoundary.Cell n h k) (q : Coord n h k) :=
@@ -210,7 +225,7 @@ theorem screen_sound (hx : Supported ps x) (hs : x ∈ region I (planes m s))
   | none => simp [he,hq] at hd
   | some table =>
     simp [he,cache_get,hq,contained] at hd
-    have h := envelope_sound hx hs q (decide (mode = .affine))
+    have h := screenBounds_sound mode hx hs table q
     exact ⟨table,he,(Rat.cast_le.mpr hd.1).trans h.1,h.2.trans (Rat.cast_le.mpr hd.2)⟩
 
 private theorem solve_spec (cell : GradientBoundary.Cell n h k) (q : Coord n h k)
@@ -535,6 +550,10 @@ theorem selective_eq (m : Model n h k) (hi : low I ≤ high I) :
 theorem affine_eq (m : Model n h k) (hi : low I ≤ high I) :
     evaluate m I .affine = evaluate m I .selective :=
   (mode_eq m hi .affine).trans (selective_eq m hi).symm
+
+theorem quadratic_eq (m : Model n h k) (hi : low I ≤ high I) :
+    evaluate m I .quadratic = evaluate m I .affine :=
+  (mode_eq m hi .quadratic).trans (mode_eq m hi .affine).symm
 
 theorem exact_candidates (hi : InputBox D I) (hm : Represents scale m θ t) (q : Coord n h k)
     (mode : Mode := .whole) :

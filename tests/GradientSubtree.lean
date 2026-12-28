@@ -128,6 +128,70 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   let new := (envelope m ps true).get (.bias₁ 0)
   decide (old.lo < 0 ∧ 0 < old.hi) && new.lo == 0 && new.hi == 0
 
+-- Vertices alone give zero on this diagonal. The exact minimum
+-- of a(a-1), a=x+y, occurs halfway across the clipped triangle.
+#guard
+  let ps : List (GradientClip.Point 2) := [![0,0],![1,0],![0,1]]
+  let a := pureForm (n := 2) ⟨0,#v[1,1]⟩
+  let e := pureForm (n := 2) ⟨-1,#v[1,1]⟩
+  let r := productBound ps a e
+  r.lo == -1/4 && r.hi == 0
+
+-- The error 1-x+y gives a strip of positive width for 0 ≤ y ≤ 1/8.
+-- The x derivative product peaks at (9/16,1/8) even while the last
+-- second-layer gate is still unresolved. Test all three weight blocks.
+#guard
+  let m : Model 2 2 3 :=
+    ⟨fun j i => if j == i then scale else 0,fun _ => 0,
+     fun l j => if (l == 1) == (j == 1) then scale else 0,
+     ![0,0,-(scale/2)],![-scale,scale,0],scale⟩
+  let ps := GradientClip.points (n := 2) (fun i => ⟨0,if i == 0 then scale else scale/8⟩) []
+  let old := (envelope m ps true).get (.output 0)
+  let new := quadraticEnvelope m ps
+  let unit := (scale : ℚ)^7
+  old.hi*8 == 9*unit &&
+    (new.get (.output 0)).hi*256 == 81*unit &&
+    (new.get (.weight₁ 0 0)).lo*256 == -81*unit &&
+    (new.get (.weight₂ 0 0)).lo*256 == -81*unit
+
+-- The secant through the first two points misses y. The third
+-- point and both independent remainders must widen the strip.
+#guard
+  let ps : List (GradientClip.Point 2) := [![0,0],![1,0],![0,1]]
+  let a : Shared 2 := ⟨⟨0,#v[1,0]⟩,⟨0,1,by decide⟩⟩
+  let e : Shared 2 := ⟨⟨-1,#v[1,2]⟩,⟨0,1,by decide⟩⟩
+  let r := productBound ps a e
+  r.lo == -1 && r.hi == 8
+
+-- On the positive half, dv[0] = x(x-1). The negative half already
+-- witnesses its entire range before the split at 1/2.
+#guard
+  let m : Model 1 2 2 :=
+    ⟨fun j _ => if j == 0 then -scale else scale,fun _ => 0,
+     fun _ _ => scale,fun l => if l == 0 then 0 else -(scale/2),
+     fun l => if l == 0 then scale else 0,-scale⟩
+  let ps := GradientClip.points (n := 1) (fun _ => ⟨0,scale⟩) []
+  let old := (envelope m ps true).get (.output 0)
+  let new := (quadraticEnvelope m ps).get (.output 0)
+  let unit := (scale : ℚ)^7
+  let I : Box Int 1 := fun _ => ⟨-scale,scale⟩
+  let b := search m I .quadratic
+  old.lo == -unit && new.lo*4 == -unit && new.hi == 0 &&
+    (b.requested,b.solved) == (34,20)
+
+-- After x=5/8 and y=1, a subtree still straddles y=1/4.
+-- Retiring the remaining products skips both children at once.
+#guard
+  let m : Model 2 2 4 :=
+    ⟨fun j i => if j == i then scale else 0,fun _ => 0,
+     fun l i => (if i == 0 then ![scale,0,0,scale] else ![0,scale,-scale,0]) l,
+     ![0,-(scale/4),scale,-(5*scale/8)],![scale,0,0,0],-scale⟩
+  let I : Box Int 2 := fun i => ⟨0,if i == 0 then scale else 2*scale⟩
+  let a := search m I .affine
+  let b := search m I .quadratic
+  (a.leaves,a.skipped,a.solved) == (6,0,48) &&
+    (b.leaves,b.skipped,b.solved) == (4,1,31)
+
 theorem first_leaf {n h k : ℕ} (m : Model n h k) (ps : List (GradientClip.Point n)) :
     screen .selective true m ps {} full = full := rfl
 

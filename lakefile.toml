@@ -792,3 +792,6 @@ name = "GradientSubtreeBounds"
 
 [[lean_lib]]
 name = "GradientSubtreeRefinement"
+
+[[lean_lib]]
+name = "GradientSubtreeQuadratic"
