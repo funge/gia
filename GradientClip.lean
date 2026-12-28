@@ -123,6 +123,18 @@ theorem cut_eq (a : Factor n) (p q : Point n) :
   simp only [real,cut,mix,Rat.cast_add,Rat.cast_mul,Rat.cast_sub,Rat.cast_one,
     Rat.cast_div,eval_eq]
 
+/-- Store each new intersection once. A point is a function, so
+retaining nested cuts can otherwise replay the entire chain of
+interpolations on each coordinate access in descendant regions. -/
+def materialize (ps : List (Point n)) : List (Point n) :=
+  let vs := ps.map fun p => Vector.ofFn p
+  vs.map fun v i => v[i]
+
+theorem materialize_eq (ps : List (Point n)) : materialize ps = ps := by
+  have h (p : Point n) : (fun i : Fin n => (Vector.ofFn p)[i]) = p :=
+    funext fun i => Vector.getElem_ofFn i.isLt
+  simp [materialize,List.map_map,Function.comp_def,h]
+
 /-- Clip to the positive side. Reject a branch supported only on the
 plane. All opposite pairs are safe, even if they are diagonals. -/
 def clip (a : Factor n) (ps : List (Point n)) : List (Point n) :=
@@ -130,7 +142,7 @@ def clip (a : Factor n) (ps : List (Point n)) : List (Point n) :=
   let neg := ps.filter fun p => decide (eval a p < 0)
   if pos.isEmpty then [] else
     (ps.filter fun p => decide (0 ≤ eval a p)) ++
-      pos.flatMap fun p => neg.map (cut a p)
+      materialize (pos.flatMap fun p => neg.map (cut a p))
 
 theorem mem_clip {a : Factor n} {r : Point n} :
     r ∈ clip a ps ↔ (∃ p ∈ ps, 0 < val a (real p)) ∧
@@ -142,8 +154,7 @@ theorem mem_clip {a : Factor n} {r : Point n} :
     rw [← eval_eq,Rat.cast_lt_zero]
   have nn (p : Point n) : 0 ≤ eval a p ↔ 0 ≤ val a (real p) := by
     rw [← eval_eq,Rat.cast_nonneg]
-  unfold clip
-  dsimp only
+  simp only [clip,materialize_eq]
   split
   · rename_i h
     simp only [List.isEmpty_iff] at h

@@ -124,7 +124,7 @@ theorem leaves_spec (hi : low I ≤ high I) (s : Pattern h k) (qs : List (Point 
 def cells (m : Model n h k) (I : Box Int n) : List (Cell n h k) :=
   (leaves m I).map fun b => ⟨b.2,forms m b.1⟩
 
-private theorem mem_candidates (hi : low I ≤ high I) {q : Coord n h k} {z : Ratio} :
+theorem mem_candidates (hi : low I ≤ high I) {q : Coord n h k} {z : Ratio} :
     z ∈ candidates (cells m I) q ↔
       ∃ s, ∃ v ∈ extrema (points I (cuts m s)) (forms m s q).1 (forms m s q).2,
         GradientBoundary.ratio v = z := by

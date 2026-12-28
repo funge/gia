@@ -1,4 +1,4 @@
-import GradientPruning
+import GradientSubtree
 
 open GeneralizedIntervalArithmetic
 open HardwareAddition GradientInterior GradientBoundary
@@ -20,7 +20,7 @@ private def profiled {n h k : ℕ} (cs : List (Cell n h k)) :=
 
 /-- Small reference requests in decimal binary64 words. Bound only the
 experimental driver because clipping can generate many diagonals. -/
-private def run (adaptive prune profile : Bool) (line : String) : Option String := do
+private def run (adaptive prune subtree profile : Bool) (line : String) : Option String := do
   let n::h::k::words ← ((line.trim.splitOn " ").filter (· != "")).mapM String.toNat? | none
   guard (n ≤ 2 && h+k ≤ (if adaptive then 24 else 4))
   let w0 := 2*n
@@ -36,7 +36,15 @@ private def run (adaptive prune profile : Bool) (line : String) : Option String 
   let m := GradientOptimal.model id (fun (j : Fin h) (i : Fin n) => a[w0+j.val*n+i.val]!)
     (fun j => a[b0+j.val]!) (fun (l : Fin k) j => a[u0+l.val*h+j.val]!)
     (fun l => a[d0+l.val]!) (fun l => a[d0+k+l.val]!) a[c0]! a[c0+1]!
-  let (tag, result) := if prune && !profile then ("",GradientPruning.evaluate m X)
+  let (tag, result) := if subtree then
+      if !profile then ("",GradientSubtree.evaluate m X)
+      else
+        let p := GradientSubtree.plan (M := Id) m X
+        let tag := match p with
+          | .stable _ => "stable"
+          | .divided b => s!"{b.leaves}:{b.splits}:{b.skipped}"
+        (tag,finish (GradientSubtree.source X p))
+    else if prune && !profile then ("",GradientPruning.evaluate m X)
     else if adaptive then
       let plan := GradientSubdivision.plan (M := Id) m X
       match plan with
@@ -50,13 +58,15 @@ private def run (adaptive prune profile : Bool) (line : String) : Option String 
   return if profile then tag ++ " " ++ pairs else pairs
 
 def main (args : List String) : IO Unit := do
-  let profile := args == ["--adaptive","--profile"] || args == ["--pruned","--profile"]
-  let prune := args == ["--pruned"] || args == ["--pruned","--profile"]
-  let adaptive := profile || prune || args == ["--adaptive"]
-  unless adaptive || args.isEmpty do
-    throw (IO.userError "expected [--adaptive|--pruned [--profile]]")
+  let profile := args.length == 2 && args[1]? == some "--profile"
+  let mode := args.head?.getD ""
+  let prune := mode == "--pruned"
+  let subtree := mode == "--subtree"
+  let adaptive := mode == "--adaptive" || prune || subtree
+  unless args.isEmpty || (adaptive && (args.length == 1 || profile)) do
+    throw (IO.userError "expected [--adaptive|--pruned|--subtree [--profile]]")
   let input ← IO.getStdin
   repeat
     let line ← input.getLine
     if line.isEmpty then break
-    IO.println ((run adaptive prune profile line).getD (if profile then "invalid none" else "none"))
+    IO.println ((run adaptive prune subtree profile line).getD (if profile then "invalid none" else "none"))

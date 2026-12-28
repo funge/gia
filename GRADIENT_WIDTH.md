@@ -1647,7 +1647,7 @@ the earlier zonotope sweep avoids this enumeration.
 From the repository root, run
 
 ```sh
-lake build GradientPruning
+lake build GradientSubtree
 python3 experiments/activation_boundaries/check.py
 ```
 
@@ -1720,7 +1720,7 @@ Use the same requests as the exhaustive driver. The separator passes
 the remaining flags through Lean to the program.
 
 ```sh
-lake build GradientPruning
+lake build GradientSubtree
 lake env lean --run experiments/activation_boundaries/Main.lean -- --adaptive --profile
 ```
 
@@ -1833,7 +1833,7 @@ beyond the finite range also returns `none`.
 ### Running and measuring pruning
 
 ```sh
-lake build GradientPruning
+lake build GradientSubtree
 lake env lean --run experiments/activation_boundaries/Main.lean -- --pruned --profile
 python3 experiments/activation_boundaries/check.py
 ```
@@ -1873,3 +1873,108 @@ and formatting and exclude startup. Each entry is the median of three
 runs after a warm-up, alternating order with other checks running.
 The comparison includes caching affine values and eliminating repeated
 and reversed pairs. It does not isolate the cost of each pruning test.
+
+## Pruning during activation-region construction
+
+[GradientSubtree.binary64_subtree](GradientSubtree.lean) proves the same
+least binary64 enclosures over the strict domain while constructing
+regions depth first. The search can discard a crossing in **either**
+hidden layer before intersecting any segments with its plane. This
+saves both the geometry and the gradient computations below that node.
+
+Visit neurons in descending index order, taking the negative side first.
+One-sided steps reuse the geometry. A zero-only preactivation has no
+strict child. At each completed, nonempty region, solve the affine
+products using the segment pruning above. Store the hull of these exact
+rational ranges with the results of earlier leaves. The two endpoints
+for a coordinate may come from different regions and may be one-sided
+limits. A partial mask never supplies an endpoint, even when it has a
+strict input so far. A later neuron could still be identically zero.
+
+At a crossing with witnesses already available, compute a rational
+interval bound for every gradient block on the current region.
+
+1. Range each input and first preactivation over the listed points.
+   The support theorem bounds every linear objective there.
+2. Propagate intervals through both ReLUs, the residual and the backward
+   products. If a preactivation can have either sign, include both the
+   zero and active deltas. A one-sided interval touching zero permits
+   just the nonzero sign **on this strict domain**. This rule cannot
+   establish differentiability at zero or certify a strict sign on a
+   closed input box.
+3. Skip both children only if every coordinate bound lies inside the
+   corresponding witnessed range. Equality suffices. The test can stop
+   at the first coordinate that escapes.
+
+`envelope_sound` bounds the gradient products for every consistent
+strict completion. `search_spec` proves that only full-region extrema
+supply endpoints and that the final table covers every strict input.
+`exact_search` extends coverage to the closure. The final rounding
+and finite-range checks are unchanged. Stable boxes still take the
+direct zonotope path. Empty strict domains and out-of-range gradients
+still return `none`.
+
+### A split that disappears
+
+Use first activations max(0, −x) and max(0, x), and one second
+activation max(0, |x| − 1). Set the output weight to zero and the
+residual to one. Only the output weight derivative varies, and it
+equals that second activation. On [−2, 2] the negative side already
+witnesses [0, 1]. The positive side's interval bound is [0, 1] too,
+so the search skips the cut at x = 1. On [−2, 3] that one coordinate
+can reach 2. The search must continue and returns [0, 2].
+
+The [Lean regressions](tests/GradientSubtree.lean) also cover a
+first-layer skip and an infeasible first subtree. The independent
+[Python check](experiments/activation_boundaries/check.py) generalizes
+the symmetric example to ten second neurons with thresholds 1 through
+10 on [−11, 11]. One skipped split avoids constructing eleven of the
+22 strict regions. All 45 coefficients have analytic reference bounds.
+
+```sh
+lake build GradientSubtree
+lake env lean --run experiments/activation_boundaries/Main.lean -- --subtree --profile
+python3 experiments/activation_boundaries/check.py
+```
+
+The input format and driver limits match `--adaptive`. On divided boxes
+the profile gives `leaves:splits:skipped` before the result. These count
+completed strict regions, expanded two-sided splits and discarded
+subtrees. One skipped subtree can contain many regions or no feasible
+completion. Omit `--profile` to run the proved evaluator directly.
+
+### Work saved and cost of the bound
+
+The subtree evaluator matched 1,150 independently checked endpoint
+pairs and seven expected unknowns across 83 requests. It used 16
+direct sweeps. On the other valid requests it visited 211 of 237
+strict regions, expanded 170 crossings and pruned seven subtrees.
+The 48 seeded cases alone accounted for four pruned subtrees and
+eleven avoided regions. All four skips occurred in three networks.
+
+The shared clipper now stores the coordinates of each new intersection
+once. Otherwise a point represented as a function can replay earlier
+cuts every time a descendant requests a coordinate.
+[GradientClip.materialize_eq](GradientClip.lean) proves this preserves
+the exact list. Both columns below use this change, so the older
+timings above come from a different version of the clipper.
+
+| Fixture | After construction ms | During construction ms |
+| --- | ---: | ---: |
+| seed1 | 64.3 | 65.3 |
+| seed8 | 103.0 | 78.0 |
+| seed14 | 82.3 | 19.5 |
+| seed45 | 74.6 | 18.1 |
+| oblique | 11.9 | 12.7 |
+| first_split | 17.6 | 9.5 |
+| second_split | 10.5 | 6.3 |
+| one_escape | 10.2 | 10.7 |
+| symmetric | 2,082.8 | 988.2 |
+
+Paired arm64 Lean interpreter times use the same warm-up, alternating
+order and median of three as above. All endpoint words matched. In
+`seed14` just one of six strict regions needed solving. When little
+can be discarded, the extra interval pass can cost time. Depth-first
+search also seeds the segment solver separately in each leaf, whereas
+`--pruned` can use the vertices of every region before any segment
+solve. Neither traversal is uniformly faster.

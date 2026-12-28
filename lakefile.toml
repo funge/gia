@@ -783,3 +783,6 @@ name = "GradientSubdivision"
 
 [[lean_lib]]
 name = "GradientPruning"
+
+[[lean_lib]]
+name = "GradientSubtree"

@@ -149,11 +149,37 @@ def repeated():
     return request(data), "2 " + answer
 
 
+def subtree_cases():
+    # The left subtree covers all derivatives on the right. The first
+    # case skips a first-layer cut, the second a second-layer cut.
+    yield "first_split", net([(-2, 2)], [(1,), (-1,), (1,)], [-1, 0, 0],
+                             [(0, 1, -1)], [-0.5], [1], 1, 0)
+    for name, right in [("second_split", 2), ("one_escape", 3)]:
+        yield name, net([(-2, right)], [(-1,), (1,)], [0, 0], [(1, 1)], [-1], [0], 1, 0)
+    yield "no_seed", net([(-2, 2)], [(1,), (1,)], [-1, 0], [(0, 1)], [0], [0], 1, 0)
+
+
+def symmetric():
+    """One skipped split removes eleven strict regions.
+
+    The residual is 1. Only the output weight derivatives vary,
+    each ranging from zero to 11-j for thresholds j = 1,...,10.
+    """
+    data = net([(-11, 11)], [(-1,), (1,)], [0, 0], [(1, 1)]*10,
+               list(range(-1, -11, -1)), [0]*10, 1, 0)
+    pairs = ["0:0"]*4
+    for j in range(1, 11):
+        pairs.extend(["0:0"]*3 + [f"0:{rounded_pair(11-j)[1]}"])
+    one = rounded_pair(1)[0]
+    return request(data), "22 " + ",".join(pairs + [f"{one}:{one}"])
+
+
 def check(mode):
     adaptive = mode != "exhaustive"
     prune = mode == "pruned"
+    subtree = mode == "subtree"
     requests, answers = [], []
-    for name, data in fixtures():
+    for name, data in [*fixtures(), *(subtree_cases() if subtree else ())]:
         tag, pairs = expected(data)
         requests.append(request(data))
         answers.append((name, tag + " " + pairs if adaptive else pairs))
@@ -161,14 +187,40 @@ def check(mode):
         row, answer = repeated()
         requests.append(row)
         answers.append(("repeated", answer))
+    if subtree:
+        row, answer = symmetric()
+        requests.append(row)
+        answers.append(("symmetric", answer))
     args = ("--" + mode, "--profile") if adaptive else ()
     # Keep each independent Lean process small.
     with ThreadPoolExecutor(max_workers=4) as pool:
         batches = [requests[i:i+10] for i in range(0, len(requests), 10)]
         rows = [row for batch in pool.map(lambda bs: run(bs, args), batches) for row in batch]
     pairs = unknowns = stable = regions = 0
+    leaves = splits = pruned = 0
     jobs = skipped = possible = tested = solved = 0
     for line, (name, answer), got in zip(requests, answers, rows, strict=True):
+        if subtree:
+            tag, output = got.split()
+            if tag not in ("invalid", "stable"):
+                visited, expanded, removed = map(int, tag.split(":"))
+                count = int(answer.split()[0])
+                assert visited <= count and visited + removed <= expanded + 1
+                if not removed:
+                    assert visited == count
+                stats = visited, expanded, removed
+                if name in ("first_split", "second_split"):
+                    assert stats == (2, 2, 1)
+                if name == "one_escape":
+                    assert stats == (4, 3, 0)
+                if name == "no_seed":
+                    assert stats == (2, 2, 0)
+                if name == "symmetric":
+                    assert stats == (11, 11, 1)
+                leaves += visited
+                splits += expanded
+                pruned += removed
+                got = f"{count} {output}"
         if prune:
             tag, output = got.split()
             if tag not in ("invalid", "stable"):
@@ -198,7 +250,10 @@ def check(mode):
     if prune:
         print(f"Skipped {skipped}/{jobs} region-coefficient pairs, "
               f"tested {tested}/{possible} segments, solved {solved} quadratics")
-    if adaptive:
+    if subtree:
+        print(f"PASS {stable} direct sweeps, visited {leaves}/{regions} strict regions, "
+              f"expanded {splits} splits, pruned {pruned} subtrees")
+    elif adaptive:
         print(f"PASS {stable} direct sweeps, {regions} strict regions from subdivision")
 
 
@@ -210,13 +265,17 @@ def check_plain():
     names = ["quadratic", "oblique", "correlated", "pinned", "third", "tiny",
              "cross_overflow", "reversed", "nan"]
     assert expected(data["cross_overflow"]) == ("2", "none")
-    rows = run([request(data[name]) for name in names], ("--pruned",))
-    for name, row in zip(names, rows, strict=True):
-        assert row == expected(data[name])[1], (name, row)
-    print(f"PASS {len(rows)} unprofiled pruning checks, including crossing overflow")
+    data.update(subtree_cases())
+    names.extend(["first_split", "second_split", "one_escape", "no_seed"])
+    for mode in ("--pruned", "--subtree"):
+        rows = run([request(data[name]) for name in names], (mode,))
+        for name, row in zip(names, rows, strict=True):
+            assert row == expected(data[name])[1], (name, row)
+        print(f"PASS {len(rows)} unprofiled {mode} checks, including crossing overflow")
 
 
 if __name__ == "__main__":
+    check("subtree")
     check_plain()
     check("pruned")
     check("adaptive")
