@@ -7,6 +7,7 @@ from check import expected, fixtures, net, request, run
 
 MODES = ("--affine", "--quadratic", "--adaptive-pruning")
 ORDERS = ("--active-first", "--active-seed")
+CUTS = ("--affine --active-first", "--affine --active-first --balanced")
 
 
 def additional_networks():
@@ -27,13 +28,13 @@ def compare(networks):
 
     def profile(mode):
         rows = []
-        args = ("--adaptive-pruning", mode) if mode in ORDERS else (mode,)
+        args = ("--adaptive-pruning", mode) if mode in ORDERS else tuple(mode.split())
         for i in range(0, len(requests), 12):
             rows.extend(run(requests[i:i+12], (*args, "--profile")))
         return [row.split() for row in rows]
 
     with ThreadPoolExecutor(max_workers=len(MODES)) as pool:
-        futures = {mode: pool.submit(profile, mode) for mode in MODES + ORDERS}
+        futures = {mode: pool.submit(profile, mode) for mode in MODES + ORDERS + CUTS}
         answers = [expected(data)[1] for data in networks]
         rows = {mode: future.result() for mode, future in futures.items()}
 
@@ -42,10 +43,12 @@ def compare(networks):
             assert output == answer, (mode, i, output, answer)
             if tag != "stable":
                 fields = list(map(int, tag.split(":")))
-                if mode in ORDERS:
+                if mode == CUTS[1]:
+                    assert 0 <= fields.pop() <= fields[1]
+                if mode in ORDERS or mode in CUTS:
                     leads = fields.pop()
                     assert 0 <= leads <= fields[1]
-                    if mode == "--active-first":
+                    if "--active-first" in mode:
                         assert leads == fields[1]
                 assert len(fields) == (8 if mode == "--adaptive-pruning" or mode in ORDERS else 5)
                 if len(fields) == 8:
@@ -63,9 +66,9 @@ def compare(networks):
     def solves(row):
         return 0 if row[0] == "stable" else int(row[0].split(":")[4])
 
-    for order in ORDERS:
+    for base, order in [("--adaptive-pruning", o) for o in ORDERS] + [CUTS]:
         delta = [solves(b) - solves(a) for a, b in
-                 zip(rows["--adaptive-pruning"], rows[order], strict=True)]
+                 zip(rows[base], rows[order], strict=True)]
         print(order, "networks with fewer/equal/more exact searches",
               sum(x < 0 for x in delta), delta.count(0), sum(x > 0 for x in delta))
 

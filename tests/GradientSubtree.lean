@@ -255,6 +255,51 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   (b.leaves,b.splits,b.activeLeads) == (2,2,2) && b.best.isSome &&
     (evaluate m (fun _ => ⟨0,2*scale⟩) .adaptive activeSeed).isNone
 
+-- All five strict regions have the same gradients. Descending cuts
+-- at 3, 2, 0, -2 before the first leaf. Choosing 0 first allows
+-- pruning the whole positive side, including both remaining cuts.
+#guard
+  let m : Model 1 4 1 :=
+    ⟨fun _ _ => scale, ![2*scale,0,-2*scale,-3*scale],
+     fun _ _ => 0,fun _ => scale,fun _ => 0,scale⟩
+  let I : Box Int 1 := fun _ => ⟨-4*scale,4*scale⟩
+  let a := search m I .affine
+  let b := search m I .affine inactiveFirst balanced
+  (a.leaves,a.splits,a.skipped,a.reordered) == (5,4,0,0) &&
+    (b.leaves,b.splits,b.skipped,b.reordered) == (2,2,1,1)
+
+-- The first layer passes x+5. Second-layer thresholds at -2, 0, 2
+-- split at the middle index first. The recovered output derivatives
+-- must still correspond to the original rows.
+#guard
+  let m : Model 1 1 3 :=
+    ⟨fun _ _ => scale,fun _ => 5*scale,fun _ _ => scale,
+     ![-3*scale,-5*scale,-7*scale],fun _ => 0,scale⟩
+  let I : Box Int 1 := fun _ => ⟨-4*scale,4*scale⟩
+  let b := search m I .adaptive activeSeed balanced
+  (b.splits,b.reordered) == (3,1) && b.best.any fun t =>
+    (List.finRange 3).map (fun l => (t.get (.output l)).hi / (scale : ℚ)^7) == [6,4,2]
+
+-- Recompute the margins after clipping. Both planes cross both
+-- boxes, but the centered one changes. Ties favor the last index.
+#guard
+  let m : Model 1 2 0 :=
+    ⟨fun _ _ => scale,![scale,-scale],fun _ _ => 0,fun _ => 0,fun _ => 0,scale⟩
+  let choose := fun l u =>
+    let ps := GradientClip.points (n := 1) (fun _ => ⟨l*scale,u*scale⟩) []
+    balanced 1 (GradientBoundary.first m) ps full ({} : State 1 2 0)
+  choose (-4) 2 == 0 && choose (-2) 4 == 1 && choose (-4) 4 == 1
+
+-- A pinned plane rules out every strict completion before either
+-- side of a genuine crossing is visited.
+#guard
+  let m : Model 1 2 0 :=
+    ⟨fun j _ => if j == 0 then 0 else scale,fun _ => 0,
+     fun _ _ => 0,fun _ => 0,fun _ => 0,scale⟩
+  let I : Box Int 1 := fun _ => ⟨-scale,scale⟩
+  let b := search m I .whole inactiveFirst balanced
+  (search m I).splits == 1 && b.splits == 0 && b.best.isNone
+
 theorem first_leaf {n h k : ℕ} (m : Model n h k) (ps : List (GradientClip.Point n)) :
     screen .selective true m ps {} full = full := rfl
 

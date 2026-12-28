@@ -123,6 +123,33 @@ theorem close_bounds {xs : List Ratio} {V : Set ℝ}
   intro v hv
   simpa only [Set.mem_iUnion,Set.mem_setOf_eq,exists_prop,F] using closure_minimal sub closed hv
 
+/-- The clipping history need only describe the same strict region.
+A segment extremum is then a true limiting gradient value. -/
+theorem candidate_limit (hi : InputBox D I) (hm : Represents scale m p t)
+    (q : Coord n h k) (s : Pattern h k) {fs : List (Factor n)}
+    (same : region I fs = region I (planes m s)) {v : ℚ}
+    (hv : v ∈ extrema (points I fs) (forms m s q).1 (forms m s q).2) :
+    0 < (ratio v).den ∧ ∃ y ∈ closure (rangeOf (regular p D) p t q),
+      (ratio v).value = y*(scale:ℝ)^7 := by
+  have hv' := extrema_limit hi.le hv
+  rw [same] at hv'
+  let g := fun x => val (forms m s q).1 x * val (forms m s q).2 x
+  let f := fun r : ℝ => r/(scale:ℝ)^7
+  have hc : Continuous f := by unfold f; fun_prop
+  have sub : f '' (g '' region I (planes m s)) ⊆ rangeOf (regular p D) p t q := by
+    rintro _ ⟨_,⟨x,hx,rfl⟩,rfl⟩
+    have hy := hx.1
+    rw [← hi.image] at hy
+    obtain ⟨y,hy,rfl⟩ := hy
+    obtain ⟨hr,he⟩ := pattern_sound hm hy hx
+    refine ⟨y,hr,?_⟩
+    unfold f g
+    rw [he,mul_div_cancel_right₀ _ (pow_pos scale_pos 7).ne']
+  refine ⟨by simpa [ratio] using v.den_pos, f v,
+    closure_mono sub (mem_closure_image hc.continuousAt hv'),?_⟩
+  rw [ratio_val]
+  exact (div_mul_cancel₀ _ (pow_pos scale_pos 7).ne').symm
+
 /-- A candidate can be a one-sided limit. Closing the set of strict
 gradient values retains exactly the same closed interval enclosures. -/
 theorem exact_candidates_of (hi : InputBox D I) (hm : Represents scale m p t)
@@ -134,24 +161,7 @@ theorem exact_candidates_of (hi : InputBox D I) (hm : Represents scale m p t)
   constructor
   · intro z hz
     obtain ⟨s,v,hv,rfl⟩ := mem.mp hz
-    have hv' := extrema_limit hi.le hv
-    rw [same] at hv'
-    let g := fun x => val (forms m s q).1 x * val (forms m s q).2 x
-    let f := fun r : ℝ => r/(scale:ℝ)^7
-    have hc : Continuous f := by unfold f; fun_prop
-    have sub : f '' (g '' region I (planes m s)) ⊆ rangeOf (regular p D) p t q := by
-      rintro _ ⟨_,⟨x,hx,rfl⟩,rfl⟩
-      have hy := hx.1
-      rw [← hi.image] at hy
-      obtain ⟨y,hy,rfl⟩ := hy
-      obtain ⟨hr,he⟩ := pattern_sound hm hy hx
-      refine ⟨y,hr,?_⟩
-      unfold f g
-      rw [he,mul_div_cancel_right₀ _ (pow_pos scale_pos 7).ne']
-    refine ⟨by simpa [ratio] using v.den_pos, f v,
-      closure_mono sub (mem_closure_image hc.continuousAt hv'),?_⟩
-    rw [ratio_val]
-    exact (div_mul_cancel₀ _ (pow_pos scale_pos 7).ne').symm
+    exact candidate_limit hi hm q s (same s) hv
   apply close_bounds
   rintro _ ⟨y,hy,rfl⟩
   obtain ⟨s,hs⟩ := pattern_cover hi hm hy
