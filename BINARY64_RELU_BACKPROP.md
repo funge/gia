@@ -224,6 +224,10 @@ The [adaptive evaluator](GRADIENT_WIDTH.md#adaptive-activation-region-subdivisio
 uses the direct sweep on stable boxes and splits crossing boxes only
 along feasible activation boundaries. It has the same strict-input
 guarantee as the exhaustive reference evaluator.
+[Certified branch-and-bound](GRADIENT_WIDTH.md#certified-branch-and-bound-with-extremum-witnesses)
+then skips feasible regions and segments whose bounds cannot improve
+the extrema already witnessed for a coefficient. The final binary64
+intervals remain tight over all strict inputs.
 
 ### Proved examples
 
