@@ -228,6 +228,9 @@ guarantee as the exhaustive reference evaluator.
 then skips feasible regions and segments whose bounds cannot improve
 the extrema already witnessed for a coefficient. The final binary64
 intervals remain tight over all strict inputs.
+The [depth-first evaluator](GRADIENT_WIDTH.md#pruning-during-activation-region-construction)
+can also skip both children of a crossing in either layer before
+clipping them, when earlier witnesses cover every gradient coordinate.
 
 ### Proved examples
 

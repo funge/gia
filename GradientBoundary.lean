@@ -48,7 +48,7 @@ private theorem sign_spec {s : Bool} {a : Factor n} {x : Vec n} {r S : ℝ}
   cases s <;> simp [signed,gate,he,times_val,const_val,ReluNetworkInference.relu,
     hr,hr.ne',hr.le,not_le.mpr hr,mul_pos hr hp,not_lt.mpr (mul_pos hr hp).le]
 
-private theorem in_region {x : Vec n} {s : Pattern h k} :
+theorem in_region {x : Vec n} {s : Pattern h k} :
     x ∈ region I (planes m s) ↔ x ∈ Set.Icc (low I) (high I) ∧
       (∀ j, 0 < val (signed (s.1 j) (first m j)) x) ∧
       (∀ l, 0 < val (signed (s.2 l) (second m s l)) x) := by
@@ -104,7 +104,7 @@ private theorem mem_candidates {q : Coord n h k} {z : Ratio} :
       ratio v = z := by
   simp [candidates,cells,List.mem_product,GradientEdge.all_sides]
 
-private theorem ratio_val (v : ℚ) : (ratio v).value = v := by
+theorem ratio_val (v : ℚ) : (ratio v).value = v := by
   simp only [ratio,Ratio.value,Int.cast_natCast,Rat.cast_def]
 
 theorem close_bounds {xs : List Ratio} {V : Set ℝ}
