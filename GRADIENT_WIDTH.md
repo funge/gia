@@ -2748,3 +2748,104 @@ faster on 85 networks. Each configuration ran once to warm up and
 three times for measurement, alternating which ran first. Times include
 parsing and formatting and exclude startup. Other checks ran concurrently.
 The small difference gives no clear evidence of a general speedup.
+
+## Early retirement of inactive gradient coordinates
+
+Once a child has been clipped to the inactive side, every strict
+completion on that side gives zero for the coordinates in the
+[corresponding block](#witness-aware-boundary-selection). The search
+can stop working on any such coordinate whose current rational range
+contains zero. The optional `--retire-inactive` flag applies this test
+in either hidden layer, including at a one-sided step.
+
+A forced zero can itself be a missing extremum. Consider the
+[regression](tests/GradientSubtree.lean) on [−1, 1] with first
+activation x + 2, second preactivation x, readout weight 1 and
+residual 1 + max(0, x). Visiting x > 0 first gives the following
+closed ranges.
+
+| Coordinate | Active side | Action for x < 0 | Final range |
+| --- | --- | --- | --- |
+| Second weight | [2, 6] | Keep live | [0, 6] |
+| Second bias | [1, 2] | Keep live | [0, 2] |
+| Readout weight | [0, 2] | Retire | [0, 2] |
+
+The first two coordinates still need evidence from the inactive side.
+The third already includes zero at its lower endpoint. The test never
+inserts zero into the table. A partial region can still fail to have
+any strict completion, for example if a later preactivation is pinned
+at zero.
+
+### Proof and execution
+
+* [`inactiveMask_iff`](GradientSubtree.lean) identifies the surviving
+  jobs as the incoming live coordinates minus precisely the covered
+  zeros from `witnessedZeros`. An ancestor's retired jobs stay retired.
+* `inactiveMask_sound` proves the incumbent covers every newly dropped
+  job on the inactive side. The traversal tracks the original neuron
+  identity and its sign through arbitrary choices of the next cut.
+* The child uses the latest table, including any new witnesses found
+  by its sibling. Each sibling starts with the parent's mask. With no
+  table yet, the search keeps all jobs for its first feasible leaf.
+* When no live coordinates remain, the child returns immediately.
+  Otherwise the smaller mask reaches the next selector, screen or leaf.
+  Shared forward and backward computations can still be needed for the
+  remaining coordinates.
+* `retirement_endpoints_eq` and `retirement_eq` prove agreement with
+  retirement disabled, before and after rounding, for any pruning mode,
+  selector and sibling order on an ordered box. Empty strict domains
+  and overflow are included. Stable boxes still take the direct path.
+
+### Running the comparison
+
+Append `--retire-inactive` after any sibling and boundary choices and
+before `--profile`. Omitting it preserves the earlier behavior and
+profile format.
+
+```sh
+lake env lean --run experiments/activation_boundaries/Main.lean -- --subtree --active-first --retire-inactive --profile
+lake env lean --run experiments/activation_boundaries/Main.lean -- --affine --active-first --witness-aware --retire-inactive --profile
+python3 experiments/activation_boundaries/check.py
+python3 experiments/activation_boundaries/compare_pruning.py
+```
+
+For divided boxes the last two fields count coordinates retired at
+inactive children and children finished by that test. These are
+separate from quadratic retirements and whole splits skipped before
+clipping. One retirement can save work at multiple leaves, or none
+if the branch would have been pruned later. In `--subtree` mode the
+flag also adds the usual counts of jobs reaching leaves and exact
+searches immediately after the three basic counters.
+
+### Results on 192 networks
+
+The [seeded comparison](experiments/activation_boundaries/compare_pruning.py)
+used descending neuron order and active children first in all four
+configurations. All matched the independent oracle on 4,149 optimal
+endpoint pairs and one empty strict domain.
+
+| Work on divided boxes | Whole subtree | Whole + early | Affine | Affine + early |
+| --- | ---: | ---: | ---: | ---: |
+| Regions visited | 1,078 | 1,078 | 1,074 | 1,057 |
+| Coordinates retired on entry | 0 | 7,234 | 0 | 5,031 |
+| Children finished on entry | 0 | 0 | 0 | 19 |
+| Coordinates reaching leaves | 25,036 | 14,519 | 15,520 | 12,398 |
+| Exact coordinate searches | 25,036 | 14,519 | 8,990 | 8,990 |
+
+Whole-subtree pruning normally solves every coordinate at each visited
+leaf. Early retirement saved 10,517 exact searches (42.0%), reducing
+the count on 184 networks and tying on eight. The affine screen already
+rejects covered zero products at the leaf. Early retirement sent 20.1%
+fewer coordinates to that screen, with the same exact search count on
+every network. The 19 children finished early saved 17 leaf visits.
+A nonempty partial child need not lead to a feasible complete pattern.
+
+In paired runs of the arm64 Lean interpreter, the sums of per-network
+median times fell from 46.24 s to 28.95 s with whole-subtree pruning
+(37.4% less time, faster on 188 networks). With affine pruning the sums
+were 23.18 s and 23.20 s respectively, with no clear speedup. Each
+pair used one warm-up and three timed iterations per configuration,
+alternating which ran first. Times include parsing and formatting and
+exclude startup. Other checks ran concurrently. Compare times within
+each pair. The benefit depends on the pruning mode, so early retirement
+remains opt-in.

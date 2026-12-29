@@ -1,4 +1,4 @@
-"""Compare search work and exact outputs on two seeded network families."""
+"""Compare search work and exact outputs on three seeded network families."""
 from concurrent.futures import ThreadPoolExecutor
 import random
 
@@ -9,6 +9,9 @@ MODES = ("--affine", "--quadratic", "--adaptive-pruning")
 ORDERS = ("--active-first", "--active-seed")
 BASE = "--affine --active-first"
 CUTS = (BASE, BASE + " --balanced", BASE + " --witness-aware")
+WHOLE = "--subtree --active-first"
+EARLY = " --retire-inactive"
+RETIRE = (WHOLE, WHOLE + EARLY, BASE + EARLY)
 
 
 def additional_networks():
@@ -47,8 +50,8 @@ def compare(networks):
             rows.extend(run(requests[i:i+12], (*args, "--profile")))
         return [row.split() for row in rows]
 
-    with ThreadPoolExecutor(max_workers=len(MODES)) as pool:
-        futures = {mode: pool.submit(profile, mode) for mode in MODES + ORDERS + CUTS}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {mode: pool.submit(profile, mode) for mode in MODES + ORDERS + CUTS + RETIRE}
         answers = [expected(data)[1] for data in networks]
         rows = {mode: future.result() for mode, future in futures.items()}
 
@@ -57,9 +60,23 @@ def compare(networks):
             assert output == answer, (mode, i, output, answer)
             if tag != "stable":
                 fields = list(map(int, tag.split(":")))
+                if mode == WHOLE:
+                    # The original whole-subtree profile omits coordinate
+                    # counts. Every visited leaf solves the entire table.
+                    box, _, b, _, d, *_ = networks[i]
+                    size = len(b)*(len(box)+1) + len(d)*(len(b)+2) + 1
+                    jobs = fields[0]*size
+                    fields[3:3] = [jobs, jobs]
+                    results[i][0] = ":".join(map(str, fields))
+                if mode.endswith(EARLY):
+                    finished = fields.pop()
+                    retired = fields.pop()
+                    assert 0 <= finished <= retired
+                    assert fields[0] + fields[2] + finished <= fields[1] + 1
+                    assert 0 <= fields[4] <= fields[3]
                 if mode in CUTS[1:]:
                     assert 0 <= fields.pop() <= fields[1]
-                if mode in ORDERS or mode in CUTS:
+                if mode in ORDERS or mode in CUTS or mode in RETIRE:
                     leads = fields.pop()
                     assert 0 <= leads <= fields[1]
                     if "--active-first" in mode:
@@ -81,6 +98,7 @@ def compare(networks):
         return 0 if row[0] == "stable" else int(row[0].split(":")[4])
 
     comparisons = [("--adaptive-pruning", o) for o in ORDERS] + [(BASE, cut) for cut in CUTS[1:]]
+    comparisons.extend((mode, mode + EARLY) for mode in (WHOLE, BASE))
     for base, order in comparisons:
         delta = [solves(b) - solves(a) for a, b in
                  zip(rows[base], rows[order], strict=True)]

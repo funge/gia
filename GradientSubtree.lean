@@ -53,6 +53,8 @@ structure State (n h k : ℕ) where
   activeLeads : ℕ := 0
   reordered : ℕ := 0
   skipped : ℕ := 0
+  zeroRetired : ℕ := 0
+  finished : ℕ := 0
   requested : ℕ := 0
   solved : ℕ := 0
   work : Work := {}
@@ -350,9 +352,52 @@ theorem witnessAware_max (ids : Fin (r+1) → Neuron h k) (a : Fin (r+1) → Fac
   apply best_max (fun j => ((witnessedZeros live t (ids j)).length : ℚ))
   cases i using Fin.lastCases <;> simp
 
+/-- Constant-time membership in the block gated by this neuron.
+Avoid scanning a list of coordinates at every mask lookup. -/
+private def gates : Neuron h k → Coord n h k → Bool
+  | .inl j, .weight₁ i _ | .inl j, .bias₁ i | .inl j, .weight₂ _ i => j == i
+  | .inr l, .weight₂ i _ | .inr l, .bias₂ i | .inr l, .output i => l == i
+  | _, _ => false
+
+private theorem gates_iff (u : Neuron h k) (q : Coord n h k) :
+    gates u q = true ↔ q ∈ gated u := by
+  cases u <;> cases q <;> simp [gates,gated] <;> exact eq_comm
+
+/-- Drop only live coordinates forced to zero inside the current table.
+This mask belongs to the inactive child alone. -/
+@[inline]
+def inactiveMask (u : Neuron h k) (t : Table n h k) (live : Mask n h k) : Mask n h k :=
+  ⟨fun q => live.get q && !(gates u q && contained (fixed 0) (t.get q))⟩
+
+theorem inactiveMask_iff (u : Neuron h k) (t : Table n h k) (live : Mask n h k)
+    (q : Coord n h k) :
+    (inactiveMask u t live).get q = true ↔
+      live.get q = true ∧ q ∉ witnessedZeros live t u := by
+  by_cases g : q ∈ gated u
+  · cases e : live.get q <;> simp [inactiveMask,witnessedZeros,e,g,(gates_iff u q).mpr g]
+  have ne := mt (gates_iff u q).mp g
+  simp [inactiveMask,witnessedZeros,g,Bool.eq_false_iff.mpr ne]
+
+/-- Run after clipping but before the next selector, bound or leaf.
+Use the incoming table, which may have grown in the first sibling.
+With no table the first strict leaf must initialize every coordinate. -/
+private def enter (early : Bool) (u : Neuron h k) (v : Bool) (ps : List (Point n))
+    (go : Mask n h k → State n h k → State n h k)
+    (live : Mask n h k) (b : State n h k) : State n h k :=
+  if !early || v || ps.isEmpty then go live b else
+  match b.best with
+  | none => go live b
+  | some t =>
+    let count := (witnessedZeros live t u).length
+    if count == 0 then go live b else
+    let keep := inactiveMask u t live
+    let c := {b with zeroRetired := b.zeroRetired + count}
+    if (GradientOptimal.coordinates n h k).any keep.get then go keep c
+    else {c with finished := c.finished + 1}
+
 /-- Test a genuine split before clipping either child. One-sided
 steps keep the same geometry and need no interval pass. -/
-private def branch (priority : Priority n h k) (mode : Mode) (m : Model n h k)
+private def branch (early : Bool) (u : Neuron h k) (priority : Priority n h k) (mode : Mode) (m : Model n h k)
     (a : Factor n) (changed : Bool)
     (visit : Bool → List (Point n) → Mask n h k → State n h k → State n h k)
     (ps : List (Point n)) (live : Mask n h k) (b : State n h k) : State n h k :=
@@ -367,27 +412,31 @@ private def branch (priority : Priority n h k) (mode : Mode) (m : Model n h k)
       reordered := b.reordered + if both && changed then 1 else 0
       splits := b.splits + if both then 1 else 0
       activeLeads := b.activeLeads + if lead then 1 else 0}
-    let mid := visit lead (advance (signed lead a) ps) todo start
-    visit (!lead) (advance (signed (!lead) a) ps) todo mid
+    let child := fun v c =>
+      let pts := advance (signed v a) ps
+      enter early u v pts (visit v pts) todo c
+    let mid := child lead start
+    child (!lead) mid
 
 /-- Delete the chosen boundary before descending. Insert its sign at
 the same index when reassembling the mask for the next layer. Each
 child can choose its own next cut using its own clipped points. -/
-def explore (pick : Selector n h k) (priority : Priority n h k) (mode : Mode) (m : Model n h k) :
+def explore (early : Bool) (pick : Selector n h k) (priority : Priority n h k) (mode : Mode) (m : Model n h k) :
     {r : ℕ} → (Fin r → Neuron h k) → (Fin r → Factor n) → Visit n h k r →
     List (Point n) → Mask n h k → State n h k → State n h k
   | 0, _, _, visit, ps, live, b => if ps.isEmpty then b else visit (fun _ => false) ps live b
   | r+1, ids, a, visit, ps, live, b =>
     if ps.isEmpty then b else
     let i := pick r ids a ps live b
-    branch priority mode m (a i) (i != Fin.last r) (fun v =>
-      explore pick priority mode m (r := r) (i.removeNth ids) (fun j => a (i.succAbove j))
+    branch early (ids i) priority mode m (a i) (i != Fin.last r) (fun v =>
+      explore early pick priority mode m (r := r) (i.removeNth ids) (fun j => a (i.succAbove j))
         (fun u => visit (i.insertNth v u))) ps live b
 
 def search (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
-    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending) : State n h k :=
-  explore pick priority mode m Sum.inl (first m) (fun u ps live b =>
-    explore pick priority mode m Sum.inr (GradientSubdivision.next m u)
+    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
+    (early : Bool := false) : State n h k :=
+  explore early pick priority mode m Sum.inl (first m) (fun u ps live b =>
+    explore early pick priority mode m Sum.inr (GradientSubdivision.next m u)
       (fun v => recordLeaf mode m (u,v)) ps live b) (points I []) full {}
 
 variable {mode : Mode} {live : Mask n h k} {test : Bool} {b c d : State n h k} {fs : List (Factor n)}
@@ -610,13 +659,62 @@ theorem insert_region (a : Fin (r+1) → Factor n) (i : Fin (r+1)) (v : Bool)
   simp only [Fin.forall_iff_succAbove i,Fin.insertNth_apply_same,Fin.insertNth_apply_succAbove]
   simp [region,and_comm,and_assoc,and_left_comm]
 
-private theorem explore_spec (pick : Selector n h k) (priority : Priority n h k) (mode : Mode)
+theorem inactiveMask_sound (u : Neuron h k) (off : Sum.elim s.1 s.2 u = false)
+    {t : Table n h k} (ht : b.best = some t) {q : Coord n h k}
+    (hq : live.get q = true) (hd : (inactiveMask u t live).get q ≠ true) :
+    Includes b q (objective m s x q) := by
+  have mem : q ∈ witnessedZeros live t u := by
+    by_contra no
+    exact hd ((inactiveMask_iff u t live q).mpr ⟨hq,no⟩)
+  exact ⟨t,ht,((mem_witnessedZeros m x u off live t q).mp mem).2.2⟩
+
+private theorem enter_spec (early : Bool) (u : Neuron h k) (v : Bool) (ps : List (Point n))
+    (go : Mask n h k → State n h k → State n h k) (P : Pattern h k → Vec n → Prop)
+    (sign : ∀ s x, P s x → Sum.elim s.1 s.2 u = v) (hb : Valid m I b)
+    (run : ∀ l c, Valid m I c → Step m I c (go l c) ∧
+      ∀ s x, P s x → CoveredOn l m (go l c) s x) :
+    let out := enter early u v ps go live b
+    Step m I b out ∧ ∀ s x, P s x → CoveredOn live m out s x := by
+  unfold enter
+  split
+  · exact run live b hb
+  rename_i h
+  have off : v = false := by cases v <;> simp_all
+  split
+  · exact run live b hb
+  · rename_i t ht
+    simp only
+    split
+    · exact run live b hb
+    let keep := inactiveMask u t live
+    let c := {b with zeroRetired := b.zeroRetired + (witnessedZeros live t u).length}
+    have init : Step m I b c := .keep hb rfl
+    have covered (s x) (hs : P s x) (q) (hq : live.get q = true)
+        (hd : keep.get q ≠ true) : Includes b q (objective m s x q) :=
+      inactiveMask_sound u ((sign s x hs).trans off) ht hq hd
+    split
+    · have r := run keep c init.valid
+      have step := init.trans r.1
+      refine ⟨step,?_⟩
+      intro s x hs q hq
+      by_cases keepq : keep.get q = true
+      · exact r.2 s x hs q keepq
+      exact step.grows q _ (covered s x hs q hq keepq)
+    · rename_i done
+      refine ⟨.keep hb rfl,?_⟩
+      intro s x hs q hq
+      apply covered s x hs q hq
+      intro yes
+      exact done (List.any_eq_true.mpr ⟨q,GradientOptimal.mem_coordinates q,yes⟩)
+
+private theorem explore_spec (early : Bool) (pick : Selector n h k) (priority : Priority n h k) (mode : Mode)
     (ids : Fin r → Neuron h k) (a : Fin r → Factor n) (visit : Visit n h k r)
     (P : Pattern h k → Vec n → Prop) (route : Pattern h k → Fin r → Bool)
+    (tags : ∀ s j, Sum.elim s.1 s.2 (ids j) = route s j)
     (hp : ∀ s x, P s x → x ∈ region I (planes m s) ∧
       x ∈ region I (constraints a (route s) ++ fs))
     (hv : Ready m I fs a visit P route) (hb : Valid m I b) :
-    let out := explore pick priority mode m ids a visit (points I fs) live b
+    let out := explore early pick priority mode m ids a visit (points I fs) live b
     Step m I b out ∧ ∀ s x, P s x → CoveredOn live m out s x := by
   induction r generalizing fs live b P with
   | zero =>
@@ -640,7 +738,7 @@ private theorem explore_spec (pick : Selector n h k) (priority : Priority n h k)
     let tail := fun s => i.removeNth (route s)
     have sub (s x) (hs : P s x) : x ∈ region I fs :=
       ⟨(hp s x hs).2.1,fun f hf => (hp s x hs).2.2 f (List.mem_append.mpr (.inr hf))⟩
-    let next := fun v => explore pick priority mode m (i.removeNth ids) rest
+    let next := fun v => explore early pick priority mode m (i.removeNth ids) rest
       (fun u => visit (i.insertNth v u))
     have child (v : Bool) (jobs : Mask n h k) (c : State n h k) (hc : Valid m I c) :
         let out := next v (advance (signed v (a i)) qs) jobs c
@@ -658,7 +756,8 @@ private theorem explore_spec (pick : Selector n h k) (priority : Priority n h k)
         intro u gs l t ht eq hn
         have h := hv (i.insertNth v u) gs l t ht (eq.trans (insert_region a i v u)) hn
         exact ⟨h.1,fun s x hs he => h.2 s x hs.1 (Fin.eq_insertNth_iff.mpr ⟨hs.2,he⟩)⟩
-      have h := ih (live := jobs) (i.removeNth ids) rest _ Q tail path ready hc
+      have h := ih (live := jobs) (i.removeNth ids) rest _ Q tail
+        (fun s j => tags s (i.succAbove j)) path ready hc
       exact ⟨h.1,fun s x hs he => h.2 s x ⟨hs,he⟩⟩
     rw [explore]
     split
@@ -692,29 +791,36 @@ private theorem explore_spec (pick : Selector n h k) (priority : Priority n h k)
       splits := b.splits + if both then 1 else 0
       activeLeads := b.activeLeads + if lead then 1 else 0}
     have init : Step m I b start := .keep hb rfl
-    have early := child lead todo start init.valid
-    have late := child (!lead) todo _ early.1.valid
-    have step := init.trans (early.1.trans late.1)
+    have descend (v : Bool) (c : State n h k) (hc : Valid m I c) :=
+      enter_spec (live := todo) early (ids i) v (advance (signed v (a i)) qs)
+        (next v (advance (signed v (a i)) qs)) (fun s x => P s x ∧ route s i = v)
+        (fun s _ hs => (tags s i).trans hs.2) hc (fun l t ht =>
+          let h := child v l t ht
+          ⟨h.1,fun s x hs => h.2 s x hs.1 hs.2⟩)
+    have firstChild := descend lead start init.valid
+    have late := descend (!lead) _ firstChild.1.valid
+    have step := init.trans (firstChild.1.trans late.1)
     refine ⟨step,?_⟩
     intro s x hs q hq
     by_cases keep : todo.get q = true
     case neg => exact step.grows q _ (dropped s x hs q hq keep)
     by_cases he : route s i = lead
-    · exact late.1.grows q _ (early.2 s x hs he q keep)
-    exact late.2 s x hs (Bool.eq_not_of_ne he) q keep
+    · exact late.1.grows q _ (firstChild.2 s x ⟨hs,he⟩ q keep)
+    exact late.2 s x ⟨hs,Bool.eq_not_of_ne he⟩ q keep
 
 
 /-- Every retained endpoint comes from a complete feasible pattern.
 Every strict input is covered, including those below skipped nodes. -/
 theorem search_spec (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
-    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending) :
-    Valid m I (search m I mode priority pick) ∧
-    ∀ s x, x ∈ region I (planes m s) → Covered m (search m I mode priority pick) s x := by
+    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
+    (early : Bool := false) :
+    Valid m I (search m I mode priority pick early) ∧
+    ∀ s x, x ∈ region I (planes m s) → Covered m (search m I mode priority pick early) s x := by
   have path (s : Pattern h k) (x : Vec n) (hs : x ∈ region I (planes m s)) :
       x ∈ region I (constraints (first m) s.1 ++ []) := by
     rw [List.append_nil]
     exact ⟨hs.1,fun f hf => hs.2 f (List.mem_append.mpr (.inl hf))⟩
-  let visit : Visit n h k h := fun u ps live b => explore pick priority mode m Sum.inr (GradientSubdivision.next m u)
+  let visit : Visit n h k h := fun u ps live b => explore early pick priority mode m Sum.inr (GradientSubdivision.next m u)
     (fun v => recordLeaf mode m (u,v)) ps live b
   have hv : Ready m I [] (first m) visit (fun s x => x ∈ region I (planes m s)) Prod.fst := by
     intro u gs live b hb same _
@@ -736,9 +842,10 @@ theorem search_spec (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
       refine ⟨h.1,?_⟩
       rintro ⟨w,z⟩ x ⟨hs,rfl⟩ rfl
       exact h.2 _ (by rw [final]; exact hs)
-    have h := explore_spec (live := live) pick priority mode Sum.inr _ _ P _ hp ready hb
+    have h := explore_spec (live := live) early pick priority mode Sum.inr _ _ P _ (fun _ _ => rfl) hp ready hb
     exact ⟨h.1,fun s x hs he => h.2 s x ⟨hs,he⟩⟩
-  have h := explore_spec (live := full) pick priority mode Sum.inl _ _ _ _ (fun s x hs => ⟨hs,path s x hs⟩) hv
+  have h := explore_spec (live := full) early pick priority mode Sum.inl _ _ _ _
+    (fun _ _ => rfl) (fun s x hs => ⟨hs,path s x hs⟩) hv
     (b := {}) (by simp [Valid])
   exact ⟨h.1.valid,fun s x hs q => h.2 s x hs q rfl⟩
 
@@ -749,9 +856,10 @@ def endpoints (b : State n h k) (q : Coord n h k) : List Ratio :=
 
 theorem exact_search (hi : InputBox D I) (hm : Represents scale m θ t) (q : Coord n h k)
     (mode : Mode := .whole)
-    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending) :
-    ExactList (endpoints (search m I mode priority pick) q) (closure (rangeOf (regular θ D) θ t q)) := by
-  obtain ⟨ok,h⟩ := search_spec m I mode priority pick
+    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
+    (early : Bool := false) :
+    ExactList (endpoints (search m I mode priority pick early) q) (closure (rangeOf (regular θ D) θ t q)) := by
+  obtain ⟨ok,h⟩ := search_spec m I mode priority pick early
   constructor
   · intro z hz
     unfold endpoints at hz
@@ -782,8 +890,9 @@ inductive Plan (n h k : ℕ) where
 @[nospecialize]
 def plan {M : Type → Type} [Monad M] (m : Model n h k) (I : Box Int n)
     (mode : Mode := .whole)
-    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending) : M (Plan n h k) := do
-  let some f ← factors m I | return .divided (search m I mode priority pick)
+    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
+    (early : Bool := false) : M (Plan n h k) := do
+  let some f ← factors m I | return .divided (search m I mode priority pick early)
   return .stable f
 
 def source (I : Box Int n) : Plan n h k → Coord n h k → List Ratio
@@ -791,19 +900,20 @@ def source (I : Box Int n) : Plan n h k → Coord n h k → List Ratio
   | .divided b => endpoints b
 
 def evaluate (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
-    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending) :
+    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
+    (early : Bool := false) :
     Option (List (Bounds Word)) :=
-  finish (source I (plan (M := Id) m I mode priority pick))
+  finish (source I (plan (M := Id) m I mode priority pick early))
 
 private theorem includes_found (hi : low I ≤ high I) {q : Coord n h k} {v : ℚ}
     (hv : Found m I q v) (mode : Mode) (priority : Priority n h k)
-    (pick : Selector n h k) : Includes (search m I mode priority pick) q v := by
+    (pick : Selector n h k) (early : Bool) : Includes (search m I mode priority pick early) q v := by
   obtain ⟨s,_,same,hs⟩ := hv
   have h := extrema_limit hi hs
   rw [same] at h
-  have closed : IsClosed {z | Includes (search m I mode priority pick) q z} := by
+  have closed : IsClosed {z | Includes (search m I mode priority pick early) q z} := by
     unfold Includes
-    cases (search m I mode priority pick).best with
+    cases (search m I mode priority pick early).best with
     | none => simp
     | some tab =>
       simp
@@ -811,34 +921,36 @@ private theorem includes_found (hi : low I ≤ high I) {q : Coord n h k} {v : �
       exact isClosed_Icc
   refine closure_minimal ?_ closed h
   rintro _ ⟨x,hx,rfl⟩
-  exact (search_spec m I mode priority pick).2 s x hx q
+  exact (search_spec m I mode priority pick early).2 s x hx q
 
 /-- All traversals return identical rational extrema, even when
 the strict domain is empty or an extremum would overflow binary64. -/
 theorem endpoints_eq (m : Model n h k) (hi : low I ≤ high I) (q : Coord n h k)
-    (mode : Mode := .selective) (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending) :
-    endpoints (search m I mode priority pick) q = endpoints (search m I .whole) q := by
-  have compare (a b : Mode) (p r : Priority n h k) (f g : Selector n h k) (ta : Table n h k)
-      (ha : (search m I a p f).best = some ta) :
-      ∃ tb, (search m I b r g).best = some tb ∧
+    (mode : Mode := .selective) (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
+    (early : Bool := false) :
+    endpoints (search m I mode priority pick early) q = endpoints (search m I .whole) q := by
+  have compare (a b : Mode) (p r : Priority n h k) (f g : Selector n h k)
+      (ea eb : Bool) (ta : Table n h k)
+      (ha : (search m I a p f ea).best = some ta) :
+      ∃ tb, (search m I b r g eb).best = some tb ∧
         (tb.get q).lo ≤ (ta.get q).lo ∧ (ta.get q).hi ≤ (tb.get q).hi := by
-    obtain ⟨l,u⟩ := (search_spec m I a p f).1 ta ha q
-    obtain ⟨tb,hb,hl⟩ := includes_found hi l b r g
-    obtain ⟨tc,hc,hu⟩ := includes_found hi u b r g
+    obtain ⟨l,u⟩ := (search_spec m I a p f ea).1 ta ha q
+    obtain ⟨tb,hb,hl⟩ := includes_found hi l b r g eb
+    obtain ⟨tc,hc,hu⟩ := includes_found hi u b r g eb
     cases Option.some.inj (hb.symm.trans hc)
     exact ⟨_,hb,Rat.cast_le.mp hl.1,Rat.cast_le.mp hu.2⟩
   unfold endpoints
-  cases ha : (search m I mode priority pick).best with
+  cases ha : (search m I mode priority pick early).best with
   | none =>
     cases hb : (search m I .whole).best with
     | none => rfl
     | some tb =>
-      obtain ⟨_,he,_⟩ := compare .whole mode inactiveFirst priority descending pick tb hb
+      obtain ⟨_,he,_⟩ := compare .whole mode inactiveFirst priority descending pick false early tb hb
       rw [ha] at he
       contradiction
   | some ta =>
-    obtain ⟨tb,hb,l,u⟩ := compare mode .whole priority inactiveFirst pick descending ta ha
-    obtain ⟨tc,hc,l',u'⟩ := compare .whole mode inactiveFirst priority descending pick tb hb
+    obtain ⟨tb,hb,l,u⟩ := compare mode .whole priority inactiveFirst pick descending early false ta ha
+    obtain ⟨tc,hc,l',u'⟩ := compare .whole mode inactiveFirst priority descending pick false early tb hb
     cases Option.some.inj (ha.symm.trans hc)
     simp only [hb,le_antisymm l' l,le_antisymm u u']
 
@@ -858,12 +970,13 @@ theorem selector_endpoints_eq (m : Model n h k) (hi : low I ≤ high I) (mode : 
 
 /-- Exact agreement of the returned words, including the encoding of zero. -/
 theorem mode_eq (m : Model n h k) (hi : low I ≤ high I) (mode : Mode)
-    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending) :
-    evaluate m I mode priority pick = evaluate m I .whole := by
+    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
+    (early : Bool := false) :
+    evaluate m I mode priority pick early = evaluate m I .whole := by
   simp only [evaluate,plan,Bind.bind,Pure.pure]
   cases factors (M := Id) m I with
   | some _ => rfl
-  | none => exact congrArg finish (funext (fun q => endpoints_eq m hi q mode priority pick))
+  | none => exact congrArg finish (funext (fun q => endpoints_eq m hi q mode priority pick early))
 
 /-- Scheduling is independent of the pruning mode. Even a priority
 depending on the evolving incumbent preserves every returned word. -/
@@ -875,6 +988,16 @@ theorem selector_eq (m : Model n h k) (hi : low I ≤ high I) (mode : Mode)
     (priority : Priority n h k) (f g : Selector n h k) :
     evaluate m I mode priority f = evaluate m I mode priority g :=
   (mode_eq m hi mode priority f).trans (mode_eq m hi mode priority g).symm
+
+theorem retirement_endpoints_eq (m : Model n h k) (hi : low I ≤ high I) (mode : Mode)
+    (priority : Priority n h k) (pick : Selector n h k) (q : Coord n h k) :
+    endpoints (search m I mode priority pick true) q = endpoints (search m I mode priority pick) q :=
+  (endpoints_eq m hi q mode priority pick true).trans (endpoints_eq m hi q mode priority pick).symm
+
+theorem retirement_eq (m : Model n h k) (hi : low I ≤ high I) (mode : Mode)
+    (priority : Priority n h k) (pick : Selector n h k) :
+    evaluate m I mode priority pick true = evaluate m I mode priority pick :=
+  (mode_eq m hi mode priority pick true).trans (mode_eq m hi mode priority pick).symm
 
 theorem selective_eq (m : Model n h k) (hi : low I ≤ high I) :
     evaluate m I .selective = evaluate m I .whole := mode_eq m hi .selective
@@ -893,27 +1016,29 @@ theorem adaptive_eq (m : Model n h k) (hi : low I ≤ high I) :
 
 theorem exact_candidates (hi : InputBox D I) (hm : Represents scale m θ t) (q : Coord n h k)
     (mode : Mode := .whole)
-    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending) :
-    ExactList (source I (plan (M := Id) m I mode priority pick) q) (closure (rangeOf (regular θ D) θ t q)) := by
+    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
+    (early : Bool := false) :
+    ExactList (source I (plan (M := Id) m I mode priority pick early) q) (closure (rangeOf (regular θ D) θ t q)) := by
   have h := GradientSubdivision.exact_candidates hi hm q
   simp only [plan,GradientSubdivision.plan,Bind.bind,Pure.pure] at h ⊢
   cases hf : factors (M := Id) m I <;> rw [hf] at h
-  · exact exact_search hi hm q mode priority pick
+  · exact exact_search hi hm q mode priority pick early
   exact h
 
 theorem evaluate_iff (hi : InputBox D I) (hm : Represents scale m θ t)
     (mode : Mode := .whole)
-    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending) :
-    (∃ R, evaluate m I mode priority pick = some R) ↔ (regular θ D).Nonempty ∧ AllFit (regular θ D) θ t :=
-  GradientBoundary.finish_iff (fun q => exact_candidates hi hm q mode priority pick)
+    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
+    (early : Bool := false) :
+    (∃ R, evaluate m I mode priority pick early = some R) ↔ (regular θ D).Nonempty ∧ AllFit (regular θ D) θ t :=
+  GradientBoundary.finish_iff (fun q => exact_candidates hi hm q mode priority pick early)
 
 theorem evaluate_optimal (hi : InputBox D I) (hm : Represents scale m θ t)
-    {R : List (Bounds Word)} {mode : Mode} {priority : Priority n h k} {pick : Selector n h k}
-    (hr : evaluate m I mode priority pick = some R) :
+    {R : List (Bounds Word)} {mode : Mode} {priority : Priority n h k} {pick : Selector n h k} {early : Bool}
+    (hr : evaluate m I mode priority pick early = some R) :
     (∀ y ∈ regular θ D, HasFDerivAt (ReluTwoHidden.loss y t)
       (ReluTwoHidden.pairing (ReluTwoHidden.gradient θ y t)) θ) ∧
       OptimalTable (regular θ D) θ t R :=
-  GradientBoundary.finish_optimal (fun q => exact_candidates hi hm q mode priority pick) hr
+  GradientBoundary.finish_optimal (fun q => exact_candidates hi hm q mode priority pick early) hr
 
 /-- Pruning during construction of either hidden layer preserves the
 least finite binary64 enclosure across all strict inputs. -/
@@ -923,14 +1048,15 @@ theorem binary64_subtree {F : Type} {bits : F → Word} {X : Box F n}
     (hm : GradientAffine.Model (decode bits) θ t W b U d v c T)
     (hne : (regular θ (domain (decode bits) X)).Nonempty)
     (hf : AllFit (regular θ (domain (decode bits) X)) θ t) (mode : Mode := .whole)
-    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending) :
-    ∃ R, evaluate (model bits W b U d v c T) (GradientOptimal.box bits X) mode priority pick = some R ∧
+    (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
+    (early : Bool := false) :
+    ∃ R, evaluate (model bits W b U d v c T) (GradientOptimal.box bits X) mode priority pick early = some R ∧
       (∀ y ∈ regular θ (domain (decode bits) X), HasFDerivAt (ReluTwoHidden.loss y t)
         (ReluTwoHidden.pairing (ReluTwoHidden.gradient θ y t)) θ) ∧
       OptimalTable (regular θ (domain (decode bits) X)) θ t R := by
   have hi := input_box (X := X) (bits := bits) (hne.mono (fun _ h => h.1))
   have hr := GradientOptimal.model_rep hm
-  obtain ⟨R,hR⟩ := (evaluate_iff hi hr mode priority pick).mpr ⟨hne,hf⟩
+  obtain ⟨R,hR⟩ := (evaluate_iff hi hr mode priority pick early).mpr ⟨hne,hf⟩
   exact ⟨R,hR,evaluate_optimal hi hr hR⟩
 
 end GeneralizedIntervalArithmetic.GradientSubtree
