@@ -18,6 +18,9 @@ extremum missed by corner sampling.
 [Sigmoid backpropagation](SIGMOID_BACKPROP.md) certifies the 1986 XOR
 network on four input boxes and proves the tightest binary64 enclosures
 of its predictions and all seven loss derivatives at the Boolean inputs.
+[Batch backpropagation](SIGMOID_BACKPROP.md#the-complete-xor-batch)
+certifies the summed and mean losses and gradients and proves the
+printed parameters are nonstationary.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion
