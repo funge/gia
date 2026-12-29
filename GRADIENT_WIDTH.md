@@ -3036,3 +3036,86 @@ Repeating the affine pair under lighter load gave 8.33 s and 8.06 s
 (3.3% less time). The search savings were reproducible but the timing
 benefit with affine pruning was small and sensitive to load. Reuse
 remains opt-in.
+
+## Shared quadratic extrema for weights
+
+On one feasible leaf, let e be the residual, g and h the fixed masks
+and a the first-layer activations. Each weight gradient in a hidden
+matrix is a signed row coefficient times a product shared by its column.
+
+| Coordinate | Row coefficient | Shared product |
+| --- | --- | --- |
+| First weight Wⱼᵢ | gⱼ ∑ₗ Uₗⱼ hₗ vₗ | e xᵢ |
+| Second weight Uₗⱼ | hₗ vₗ | e aⱼ |
+
+[`first_product` and `second_product`](GradientSubtree.lean) prove
+these identities with the integer scales used by the evaluator. For
+the first matrix, the residual and input product has scale S⁵ and the
+coefficient has scale S². For the second, the product has scale S⁶
+and the coefficient has scale S. Both give the required S⁷.
+
+`solve_product` proves that multiplying the two exact endpoints by
+the signed coefficient and sorting them gives the same interval as
+a separate search. Every segment value is covered and every extremum
+has a witness on a segment. This keeps interior stationary points,
+including when a negative coefficient exchanges minimum and maximum.
+The [XOR example](XOR_NETWORKS.md) exhibits both directions at the
+same input.
+
+The evaluator counts jobs after pruning and optional direct zeros.
+Only columns with at least two remaining jobs get a shared search.
+It materializes the results once per leaf. A singleton still takes its
+ordinary search, an empty column does no product search, and each
+readout weight keeps its own product. Sharing is by column, with no
+attempt to identify equivalent products in different columns or leaves.
+
+`weight_endpoints_eq` and `weight_reuse_eq` prove that exact endpoints
+and binary64 words are unchanged on ordered boxes, including unknown
+results, for every pruning mode, selector, sibling order and combination
+of early retirement, direct zeros and bias reuse. Stable boxes retain
+the direct sweep.
+
+### Running the comparison
+
+Append `--reuse-weights` after the other subtree flags and before
+`--profile`. The two extra fields for divided boxes count scaled weights
+and shared column searches. The reported total search count already
+includes those column searches.
+
+```sh
+lake env lean --run experiments/activation_boundaries/Main.lean -- --subtree --active-first --reuse-weights --profile
+lake env lean --run experiments/activation_boundaries/Main.lean -- --affine --active-first --retire-inactive --zero-leaves --reuse-biases --reuse-weights --profile
+python3 experiments/activation_boundaries/check.py
+python3 experiments/activation_boundaries/compare_pruning.py
+```
+
+### Results on 192 networks
+
+All [seeded configurations](experiments/activation_boundaries/compare_pruning.py)
+matched the independent oracle on 4,149 optimal endpoint pairs and one
+empty strict domain. With active children first and descending neuron
+order, enabling reuse preserved the traversal counters in each pair.
+
+| Pruning and other options | Searches off | Searches on | Scaled weights | Shared searches | Reduction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Whole subtree | 25,036 | 15,389 | 14,638 | 4,991 | 38.5% |
+| Affine | 8,990 | 6,462 | 4,107 | 1,579 | 28.1% |
+| Whole + bias reuse | 17,727 | 8,080 | 14,638 | 4,991 | 54.4% |
+| Affine + bias reuse | 6,074 | 3,546 | 4,107 | 1,579 | 41.6% |
+| Whole + both zero optimizations + bias reuse | 6,231 | 4,337 | 3,326 | 1,432 | 30.4% |
+| Affine + both zero optimizations + bias reuse | 4,589 | 3,118 | 2,569 | 1,098 | 32.1% |
+
+For the last row, 157 networks needed fewer searches and 35 tied. The
+1,098 searches replace 2,569 independent ones, saving 1,471. Direct
+zeros already remove many inexpensive products, so the remaining
+searches can be more expensive on average.
+
+In paired arm64 Lean interpreter runs, whole-subtree times fell from
+9.66 s to 8.58 s (11.2%). With both zero optimizations and bias reuse
+they fell from 7.96 s to 7.66 s (3.8%) for whole-subtree pruning and
+from 8.72 s to 8.45 s (3.1%) for affine pruning. Times sum per-network
+medians after one warm-up and three timed runs per configuration,
+alternating order. Parsing and formatting are included, startup is
+excluded, and other checks ran concurrently. Compare only within a
+pair. The smaller changes may be sensitive to load. Weight reuse
+remains opt-in.

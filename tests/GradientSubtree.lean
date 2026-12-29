@@ -116,7 +116,9 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   -- Exact cancellation also handles a zero residual with active units.
   let c := search m I .affine (zeros := true)
   let r := search m I .affine (zeros := true) (reuse := true)
-  (r.scaledBiases,r.residualScans,r.directZeros,r.solved) == (0,0,12,0) &&
+  let z := search m I .affine (zeros := true) (reuse := true) (weights := true)
+  (z.columnSearches,z.scaledWeights,z.solved) == (0,0,0) &&
+    (r.scaledBiases,r.residualScans,r.directZeros,r.solved) == (0,0,12,0) &&
   (c.leaves,c.seedZeros,c.directZeros,c.solved) == (1,12,12,0) &&
   (b.leaves,b.skipped,b.solved) == (1,1,12) &&
   (evaluate m I .affine).any fun bs => bs.all fun v => v.lo == 0 && v.hi == 0
@@ -463,6 +465,24 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
     (evaluate m I .adaptive activeSeed witnessAware true true).isNone &&
     (b.leaves,b.zeroRetired,b.finished) == (0,0,0) &&
     (evaluate m I .adaptive activeSeed witnessAware true).isNone
+
+-- The common product x(1-x) has zero endpoints but attains 1/4
+-- at x=1/2. Opposite signed rows exchange lower and upper witnesses.
+#guard
+  let m : Model 1 2 2 :=
+    ⟨fun j _ => if j == 0 then scale else 0,fun j => if j == 0 then 0 else scale,
+     fun l j => if j == l then scale else 0,fun _ => scale,
+     fun l => if l == 0 then -scale else 2*scale,-2*scale⟩
+  let I : Box Int 1 := fun _ => ⟨0,scale⟩
+  let a := search m I .whole (zeros := true) (reuse := true)
+  let b := search m I .whole (zeros := true) (reuse := true) (weights := true)
+  let unit := (scale : ℚ)^7
+  (a.solved,b.solved,b.scaledWeights,b.columnSearches) == (8,5,6,3) &&
+    [a,b].all fun r => r.best.any fun t =>
+      let bounds := fun q => ((t.get q).lo / unit,(t.get q).hi / unit)
+      bounds (.weight₁ 0 0) == (-1/4,0) && bounds (.weight₁ 1 0) == (0,1/2) &&
+      bounds (.weight₂ 0 0) == (-1/4,0) && bounds (.weight₂ 1 0) == (0,1/2) &&
+      bounds (.weight₂ 0 1) == (-1,0) && bounds (.weight₂ 1 1) == (0,2)
 
 theorem first_leaf {n h k : ℕ} (m : Model n h k) (ps : List (GradientClip.Point n)) :
     screen .selective true m ps {} full = full := rfl

@@ -61,6 +61,8 @@ structure State (n h k : ℕ) where
   seedZeros : ℕ := 0
   scaledBiases : ℕ := 0
   residualScans : ℕ := 0
+  scaledWeights : ℕ := 0
+  columnSearches : ℕ := 0
   work : Work := {}
 
 inductive Mode where
@@ -194,6 +196,39 @@ theorem zeroProduct_sound {ab : Factor n × Factor n} (hz : zeroProduct ab = tru
     (x : Vec n) : val ab.1 x * val ab.2 x = 0 := by
   rcases (zeroProduct_iff _).mp hz with e | e <;> simp [e,const_val]
 
+/-- With a fixed activation pattern, each row of a hidden weight
+matrix has one signed coefficient. The column supplies the other
+factor. These integers include the scale needed for S⁷ products. -/
+def secondCoeff (m : Model n h k) (s : Pattern h k) (l : Fin k) : Int :=
+  if s.2 l then m.v l else 0
+
+def firstCoeff (m : Model n h k) (s : Pattern h k) (j : Fin h) : Int :=
+  if s.1 j then GradientOptimal.dot (fun l => m.U l j) (secondCoeff m s) else 0
+
+theorem first_product (m : Model n h k) (s : Pattern h k) (j : Fin h) (i : Fin n) (x : Vec n) :
+    let f := forms m s (.weight₁ j i)
+    val f.1 x * val f.2 x =
+      firstCoeff m s j * (val (forms m s .bias).1 x * val (axis i) x) := by
+  dsimp only
+  rw [← mul_assoc]
+  congr 1
+  cases h : s.1 j <;>
+    simp only [forms,blocks,blockTable,get,gate,h,Bool.false_eq_true,if_false,if_true,
+      firstCoeff,const_val,linear_val,Int.cast_zero,GradientOptimal.dot_eq,add_zero]
+  · simp
+  rw [Finset.sum_mul]
+  apply Finset.sum_congr rfl
+  intro l _
+  unfold secondCoeff
+  cases s.2 l <;> simp [times_val,const_val,linear_val,mul_assoc]
+
+theorem second_product (m : Model n h k) (s : Pattern h k) (l : Fin k) (j : Fin h) (x : Vec n) :
+    let f := forms m s (.weight₂ l j)
+    val f.1 x * val f.2 x =
+      secondCoeff m s l * (val (forms m s .bias).1 x * val (gate (s.1 j) (first m j)).2 x) := by
+  cases h : s.2 l <;>
+    simp [forms,blocks,blockTable,get,gate,h,secondCoeff,const_val,times_val,mul_assoc]
+
 /-- The residual has scale S⁴. These signed multipliers put every
 bias gradient in the same S⁷ units as the ordinary product search. -/
 def biasScale (m : Model n h k) (s : Pattern h k) : Coord n h k → Option Int
@@ -284,17 +319,57 @@ private def biasJobs (todo direct : Mask n h k) : ℕ :=
     (List.finRange k).countP (fun l => needs (.bias₂ l)) +
     (if needs .bias then 1 else 0)
 
+private structure Column where
+  uses : ℕ := 0
+  result : Option QInterval := none
+
+private structure WeightProducts (n h k : ℕ) where
+  scaled : ℕ := 0
+  searches : ℕ := 0
+  get : Coord n h k → Option QInterval := fun _ => none
+
+/-- A single ordinary product search on the leaf's own vertices.
+The coordinate is immaterial because every lookup returns this pair. -/
+private def columnCell (c : GradientBoundary.Cell n h k) (a : Factor n) :
+    GradientBoundary.Cell n h k :=
+  ⟨c.vertices,fun _ => ((c.factors .bias).1,a)⟩
+
+private def column (c : GradientBoundary.Cell n h k) (uses : ℕ) (a : Unit → Factor n) :
+    Column :=
+  if uses < 2 then {} else ⟨uses,some (solve (columnCell c (a ())) .bias)⟩
+
+/-- Materialize one search per column with at least two remaining
+jobs. Direct zeros and retired coordinates do not create demand.
+Singletons and readout weights keep the ordinary search. -/
+private def weightProducts (enabled : Bool) (m : Model n h k) (s : Pattern h k)
+    (c : GradientBoundary.Cell n h k) (todo direct : Mask n h k) : WeightProducts n h k :=
+  if !enabled then {} else
+  let needs := fun q => todo.get q && !direct.get q
+  let xs := Vector.ofFn fun i : Fin n =>
+    column c ((List.finRange h).countP fun j => needs (.weight₁ j i)) (fun _ => axis i)
+  let as' := Vector.ofFn fun j : Fin h =>
+    column c ((List.finRange k).countP fun l => needs (.weight₂ l j))
+      (fun _ => (gate (s.1 j) (first m j)).2)
+  let add := fun (t : ℕ × ℕ) (a : Column) =>
+    (t.1 + a.uses, t.2 + if a.result.isSome then 1 else 0)
+  let counts := as'.foldl add (xs.foldl add (0,0))
+  ⟨counts.1,counts.2,fun
+    | .weight₁ j i => xs[i].result.map fun z => rescale (firstCoeff m s j) z
+    | .weight₂ l j => as'[j].result.map fun z => rescale (secondCoeff m s l) z
+    | _ => none⟩
+
 /-- Compute the residual extent at most once outside the coordinate
 loop. Inlining here keeps the extent outside the lambdas generated
-by `cache` in the compiled evaluator. Weight products still use the
-ordinary quadratic search. -/
+by `cache` in the compiled evaluator. -/
 @[inline]
 private def leafValues (m : Model n h k) (s : Pattern h k)
-    (cell : GradientBoundary.Cell n h k) (direct : Mask n h k) (biases : ℕ) :
+    (cell : GradientBoundary.Cell n h k) (direct : Mask n h k) (biases : ℕ)
+    (shared : WeightProducts n h k) :
     Lookup (Coord n h k) QInterval :=
   let err := if biases = 0 then none else some (extent (cell.factors .bias).1 cell.vertices)
   ⟨fun q =>
     if direct.get q then fixed 0 else
+    if let some z := shared.get q then z else
     match err with
     | none => solve cell q
     | some e =>
@@ -303,18 +378,22 @@ private def leafValues (m : Model n h k) (s : Pattern h k)
       | some w => rescale w e⟩
 
 def recordLeaf (mode : Mode) (m : Model n h k) (s : Pattern h k) (ps : List (Point n))
-    (live : Mask n h k) (b : State n h k) (zeros : Bool := false) (reuse : Bool := false) : State n h k :=
+    (live : Mask n h k) (b : State n h k) (zeros : Bool := false) (reuse : Bool := false) (weights : Bool := false) : State n h k :=
   let (todo,work) := screenPass mode (decide (mode ≠ .whole)) m ps b live
   let pending := jobs todo
   let cell := leafCell m s ps pending
   let direct := directMask zeros todo cell
   let biases := if reuse then biasJobs todo direct else 0
-  let values := leafValues m s cell direct biases
+  let shared := weightProducts weights m s cell todo direct
+  let values := leafValues m s cell direct biases shared
   let t := cache (mergeLeaf b.best todo values.get)
   let count := if zeros then jobs direct else 0
   {b with
     work := work, best := some t, leaves := b.leaves+1
-    requested := b.requested + jobs live, solved := b.solved + (pending - count - biases)
+    requested := b.requested + jobs live
+    solved := b.solved + (pending - count - biases - shared.scaled) + shared.searches
+    scaledWeights := b.scaledWeights + shared.scaled
+    columnSearches := b.columnSearches + shared.searches
     scaledBiases := b.scaledBiases + biases
     residualScans := b.residualScans + if biases = 0 then 0 else 1
     directZeros := b.directZeros + count
@@ -571,10 +650,10 @@ def explore (early : Bool) (pick : Selector n h k) (priority : Priority n h k) (
 
 def search (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
     (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
-    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) : State n h k :=
+    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) (weights : Bool := false) : State n h k :=
   explore early pick priority mode m Sum.inl (first m) (fun u ps live b =>
     explore early pick priority mode m Sum.inr (GradientSubdivision.next m u)
-      (fun v => recordLeaf mode m (u,v) (zeros := zeros) (reuse := reuse)) ps live b) (points I []) full {}
+      (fun v => recordLeaf mode m (u,v) (zeros := zeros) (reuse := reuse) (weights := weights)) ps live b) (points I []) full {}
 
 variable {mode : Mode} {live : Mask n h k} {test : Bool} {b c d : State n h k} {fs : List (Factor n)}
 
@@ -720,6 +799,64 @@ theorem solve_zero (cell : GradientBoundary.Cell n h k) (q : Coord n h k)
   cases z
   simp_all only [fixed,QInterval.point,Int.cast_zero]
 
+/-- The extrema of any product search bound every segment value,
+and each endpoint is a value on some segment. -/
+private theorem solve_contains (c : GradientBoundary.Cell n h k) (q : Coord n h k)
+    (hn : c.vertices ≠ []) {p r : Point n} (hp : p ∈ c.vertices) (hr : r ∈ c.vertices)
+    {t : ℝ} (ht : t ∈ Set.Icc (0:ℝ) 1) :
+    let y := mix (real p) (real r) t
+    (solve c q).Contains (val (c.factors q).1 y * val (c.factors q).2 y) := by
+  obtain ⟨_,_,h⟩ := solve_spec c q hn
+  have seg := (GradientClip.segment_exact (c.factors q).1 (c.factors q).2 p r).encloses t ht
+  exact ⟨(Rat.cast_le.mpr (h _ (List.mem_flatMap.mpr ⟨p,hp,List.mem_flatMap.mpr
+    ⟨r,hr,List.mem_cons_self⟩⟩)).1).trans seg.1,
+    seg.2.trans (Rat.cast_le.mpr (h _ (List.mem_flatMap.mpr ⟨p,hp,List.mem_flatMap.mpr
+      ⟨r,hr,List.mem_cons_of_mem _ List.mem_cons_self⟩⟩)).2)⟩
+
+private theorem attained {a b : Factor n} {z : ℚ} (hz : z ∈ extrema ps a b) :
+    ∃ p ∈ ps, ∃ r ∈ ps, ∃ t ∈ Set.Icc (0:ℝ) 1,
+      let y := mix (real p) (real r) t
+      val a y * val b y = z := by
+  obtain ⟨p,hp,h₁⟩ := List.mem_flatMap.mp hz
+  obtain ⟨r,hr,h₂⟩ := List.mem_flatMap.mp h₁
+  refine ⟨p,hp,r,hr,?_⟩
+  have seg := GradientClip.segment_exact a b p r
+  rcases List.mem_cons.mp h₂ with rfl | h₂
+  · exact seg.lower
+  cases List.mem_singleton.mp h₂
+  exact seg.upper
+
+/-- Scaling a full product by a signed row coefficient preserves all
+interior witnesses, even when the two extrema exchange roles. -/
+theorem solve_product (c d : GradientBoundary.Cell n h k) (q : Coord n h k)
+    (hn : c.vertices ≠ []) (same : d.vertices = c.vertices) (w : Int)
+    (he : ∀ x, val (c.factors q).1 x * val (c.factors q).2 x =
+      w * (val (d.factors .bias).1 x * val (d.factors .bias).2 x)) :
+    solve c q = rescale w (solve d .bias) := by
+  have hd : d.vertices ≠ [] := same ▸ hn
+  obtain ⟨hl,hu,_⟩ := solve_spec c q hn
+  obtain ⟨dl,du,_⟩ := solve_spec d .bias hd
+  have inside (z : ℚ) (hz : z ∈ extrema c.vertices (c.factors q).1 (c.factors q).2) :
+      (rescale w (solve d .bias)).Contains z := by
+    obtain ⟨p,hp,r,hr,t,ht,eq⟩ := attained hz
+    rw [← eq,he]
+    exact rescale_mem (solve_contains d .bias hd (same ▸ hp) (same ▸ hr) ht) _
+  have hit (z : ℚ) (hz : z ∈ extrema d.vertices (d.factors .bias).1 (d.factors .bias).2) :
+      (solve c q).Contains ((w:ℚ)*z : ℚ) := by
+    obtain ⟨p,hp,r,hr,t,ht,eq⟩ := attained hz
+    rw [Rat.cast_mul,Rat.cast_intCast,← eq,← he]
+    exact solve_contains c q hn (same ▸ hp) (same ▸ hr) ht
+  have l := hit _ dl
+  have r := hit _ du
+  have lo := le_antisymm (le_min (Rat.cast_le.mp l.1) (Rat.cast_le.mp r.1))
+    (Rat.cast_le.mp (inside _ hl).1)
+  have hi := le_antisymm (Rat.cast_le.mp (inside _ hu).2)
+    (max_le (Rat.cast_le.mp l.2) (Rat.cast_le.mp r.2))
+  generalize solve c q = b at *
+  cases b
+  simp only [rescale,QInterval.hull,QInterval.point,QInterval.mk.injEq]
+  exact ⟨lo,hi⟩
+
 /-- On a nonempty leaf a scaled affine objective has exactly the
 extrema given by its listed vertices, including negative scales. -/
 theorem solve_scaled (cell : GradientBoundary.Cell n h k) (q : Coord n h k)
@@ -735,28 +872,15 @@ theorem solve_scaled (cell : GradientBoundary.Cell n h k) (q : Coord n h k)
     exact spanOf_mem _ hp
   have inside (z : ℚ) (hz : z ∈ extrema cell.vertices u v) :
       (rescale w (extent a cell.vertices)).Contains z := by
-    obtain ⟨p,hp,h₁⟩ := List.mem_flatMap.mp hz
-    obtain ⟨r,hr,h₂⟩ := List.mem_flatMap.mp h₁
-    have seg := GradientClip.segment_exact u v p r
-    have hit : ∃ t ∈ Set.Icc (0:ℝ) 1,
-        val u (mix (real p) (real r) t) * val v (mix (real p) (real r) t) = z := by
-      rcases List.mem_cons.mp h₂ with rfl | h₂
-      · exact seg.lower
-      cases List.mem_singleton.mp h₂
-      exact seg.upper
-    obtain ⟨t,ht,eq⟩ := hit
+    obtain ⟨p,hp,r,hr,t,ht,eq⟩ := attained hz
     rw [← eq,he]
     apply rescale_mem
     rw [mix_val]
     exact convex_Icc _ _ (mem p hp) (mem r hr) (sub_nonneg.mpr ht.2) ht.1 (sub_add_cancel _ _)
   have vertex (p : Point n) (hp : p ∈ cell.vertices) :
       (solve cell q).Contains ((w:ℝ) * (GradientClip.eval a p:ℝ)) := by
-    have seg := (GradientClip.segment_exact u v p p).encloses 0 (by simp)
     rw [eval_eq,← he,← show mix (real p) (real p) 0 = real p by ext i; simp [mix]]
-    exact ⟨(Rat.cast_le.mpr (h _ (List.mem_flatMap.mpr ⟨p,hp,List.mem_flatMap.mpr
-      ⟨p,hp,List.mem_cons_self⟩⟩)).1).trans seg.1,
-      seg.2.trans (Rat.cast_le.mpr (h _ (List.mem_flatMap.mpr ⟨p,hp,List.mem_flatMap.mpr
-        ⟨p,hp,List.mem_cons_of_mem _ List.mem_cons_self⟩⟩)).2)⟩
+    exact solve_contains cell q hn hp hp (by simp)
   obtain ⟨⟨p,hp,ep⟩,⟨r,hr,er⟩⟩ := extent_witness a hn
   have l := vertex p hp
   have r' := vertex r hr
@@ -771,10 +895,31 @@ theorem solve_scaled (cell : GradientBoundary.Cell n h k) (q : Coord n h k)
   simp only [rescale,QInterval.hull,QInterval.point,QInterval.mk.injEq]
   exact ⟨lo,hi⟩
 
+private theorem weightProducts_correct (m : Model n h k) (s : Pattern h k)
+    (hn : ps ≠ []) (todo direct : Mask n h k) (weights : Bool) (q : Coord n h k) {z : QInterval} :
+    let c : GradientBoundary.Cell n h k := ⟨ps,forms m s⟩
+    (weightProducts weights m s c todo direct).get q = some z → z = solve c q := by
+  intro c hz
+  cases weights
+  · simp [weightProducts] at hz
+  cases q <;> simp [weightProducts,get] at hz
+  case weight₁ j i =>
+    unfold column at hz
+    split at hz <;> simp at hz
+    subst z
+    exact (solve_product c (columnCell c (axis i)) _ hn rfl _ (first_product m s j i)).symm
+  case weight₂ l j =>
+    unfold column at hz
+    split at hz <;> simp at hz
+    subst z
+    exact (solve_product c (columnCell c (gate (s.1 j) (first m j)).2) _ hn rfl _
+      (second_product m s l j)).symm
+
 private theorem leafValues_eq (m : Model n h k) (s : Pattern h k)
-    (hn : ps ≠ []) (todo : Mask n h k) (zeros : Bool) (biases : ℕ) :
+    (hn : ps ≠ []) (todo : Mask n h k) (zeros : Bool) (biases : ℕ) (weights : Bool) :
     let cell : GradientBoundary.Cell n h k := ⟨ps,forms m s⟩
-    (leafValues m s cell (directMask zeros todo cell) biases).get = solve cell := by
+    (leafValues m s cell (directMask zeros todo cell) biases
+      (weightProducts weights m s cell todo (directMask zeros todo cell))).get = solve cell := by
   intro cell
   funext q
   simp only [leafValues]
@@ -783,6 +928,9 @@ private theorem leafValues_eq (m : Model n h k) (s : Pattern h k)
     apply (solve_zero cell q hn _).symm
     cases zeros <;> simp [directMask,cache_get] at hit
     exact hit.2
+  split
+  · rename_i z hz
+    exact weightProducts_correct m s hn todo _ weights q hz
   by_cases noBias : biases = 0
   · simp [noBias]
   simp only [noBias,if_false]
@@ -792,29 +940,29 @@ private theorem leafValues_eq (m : Model n h k) (s : Pattern h k)
   exact (solve_scaled cell q hn _ w (biasScale_spec m s q hw)).symm
 
 theorem recordLeaf_best (mode : Mode) (m : Model n h k) (s : Pattern h k)
-    (hn : ps ≠ []) (live : Mask n h k) (b : State n h k) (zeros : Bool) (reuse : Bool := false) :
-    (recordLeaf mode m s ps live b zeros reuse).best =
+    (hn : ps ≠ []) (live : Mask n h k) (b : State n h k) (zeros : Bool) (reuse : Bool := false) (weights : Bool := false) :
+    (recordLeaf mode m s ps live b zeros reuse weights).best =
       (recordLeaf mode m s ps live b).best := by
   let cell : GradientBoundary.Cell n h k := ⟨ps,forms m s⟩
   let todo := screen mode (decide (mode ≠ .whole)) m ps b live
   let biases := if reuse then biasJobs todo (directMask zeros todo cell) else 0
-  have eq := (leafValues_eq m s hn todo zeros biases).trans
-    (leafValues_eq m s hn todo false 0).symm
+  have eq := (leafValues_eq m s hn todo zeros biases weights).trans
+    (leafValues_eq m s hn todo false 0 false).symm
   simp only [recordLeaf,leafCell_eq]
   exact congrArg (fun f => some (cache (mergeLeaf b.best todo f))) eq
 
-private theorem leaf_spec (zeros reuse : Bool) (hb : Valid m I b) (same : region I fs = region I (planes m s))
+private theorem leaf_spec (zeros reuse weights : Bool) (hb : Valid m I b) (same : region I fs = region I (planes m s))
     (hn : points I fs ≠ []) :
-    let out := recordLeaf mode m s (points I fs) live b zeros reuse
+    let out := recordLeaf mode m s (points I fs) live b zeros reuse weights
     Step m I b out ∧ ∀ x ∈ region I fs, CoveredOn live m out s x := by
   let cell : GradientBoundary.Cell n h k := ⟨points I fs,forms m s⟩
   have hs (q) := solve_spec cell q hn
   let todo := screen mode (decide (mode ≠ .whole)) m (points I fs) b live
   let f := update b.best todo cell
-  let out := recordLeaf mode m s (points I fs) live b zeros reuse
+  let out := recordLeaf mode m s (points I fs) live b zeros reuse weights
   have ho : out.best = some (cache f) := by
     unfold out
-    rw [recordLeaf_best mode m s hn live b zeros reuse]
+    rw [recordLeaf_best mode m s hn live b zeros reuse weights]
     simp only [recordLeaf,leafCell_eq]
     rfl
   refine ⟨⟨?_,?_⟩,?_⟩
@@ -1050,15 +1198,15 @@ private theorem explore_spec (early : Bool) (pick : Selector n h k) (priority : 
 Every strict input is covered, including those below skipped nodes. -/
 theorem search_spec (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
     (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
-    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) :
-    Valid m I (search m I mode priority pick early zeros reuse) ∧
-    ∀ s x, x ∈ region I (planes m s) → Covered m (search m I mode priority pick early zeros reuse) s x := by
+    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) (weights : Bool := false) :
+    Valid m I (search m I mode priority pick early zeros reuse weights) ∧
+    ∀ s x, x ∈ region I (planes m s) → Covered m (search m I mode priority pick early zeros reuse weights) s x := by
   have path (s : Pattern h k) (x : Vec n) (hs : x ∈ region I (planes m s)) :
       x ∈ region I (constraints (first m) s.1 ++ []) := by
     rw [List.append_nil]
     exact ⟨hs.1,fun f hf => hs.2 f (List.mem_append.mpr (.inl hf))⟩
   let visit : Visit n h k h := fun u ps live b => explore early pick priority mode m Sum.inr (GradientSubdivision.next m u)
-    (fun v => recordLeaf mode m (u,v) (zeros := zeros) (reuse := reuse)) ps live b
+    (fun v => recordLeaf mode m (u,v) (zeros := zeros) (reuse := reuse) (weights := weights)) ps live b
   have hv : Ready m I [] (first m) visit (fun s x => x ∈ region I (planes m s)) Prod.fst := by
     intro u gs live b hb same _
     rw [List.append_nil] at same
@@ -1070,12 +1218,12 @@ theorem search_spec (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
       rw [← hs.2]
       exact (GradientSubdivision.same_region s).symm ▸ hs.1
     have ready : Ready m I gs (GradientSubdivision.next m u)
-        (fun v => recordLeaf mode m (u,v) (zeros := zeros) (reuse := reuse)) P Prod.snd := by
+        (fun v => recordLeaf mode m (u,v) (zeros := zeros) (reuse := reuse) (weights := weights)) P Prod.snd := by
       intro v ls active c hc eq hn
       rw [region_append_eq same] at eq
       have final : region I ls = region I (planes m (u,v)) :=
         eq.trans (GradientSubdivision.same_region (u,v))
-      have h := leaf_spec (mode := mode) (live := active) zeros reuse hc final hn
+      have h := leaf_spec (mode := mode) (live := active) zeros reuse weights hc final hn
       refine ⟨h.1,?_⟩
       rintro ⟨w,z⟩ x ⟨hs,rfl⟩ rfl
       exact h.2 _ (by rw [final]; exact hs)
@@ -1094,9 +1242,9 @@ def endpoints (b : State n h k) (q : Coord n h k) : List Ratio :=
 theorem exact_search (hi : InputBox D I) (hm : Represents scale m θ t) (q : Coord n h k)
     (mode : Mode := .whole)
     (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
-    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) :
-    ExactList (endpoints (search m I mode priority pick early zeros reuse) q) (closure (rangeOf (regular θ D) θ t q)) := by
-  obtain ⟨ok,h⟩ := search_spec m I mode priority pick early zeros reuse
+    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) (weights : Bool := false) :
+    ExactList (endpoints (search m I mode priority pick early zeros reuse weights) q) (closure (rangeOf (regular θ D) θ t q)) := by
+  obtain ⟨ok,h⟩ := search_spec m I mode priority pick early zeros reuse weights
   constructor
   · intro z hz
     unfold endpoints at hz
@@ -1128,8 +1276,8 @@ inductive Plan (n h k : ℕ) where
 def plan {M : Type → Type} [Monad M] (m : Model n h k) (I : Box Int n)
     (mode : Mode := .whole)
     (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
-    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) : M (Plan n h k) := do
-  let some f ← factors m I | return .divided (search m I mode priority pick early zeros reuse)
+    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) (weights : Bool := false) : M (Plan n h k) := do
+  let some f ← factors m I | return .divided (search m I mode priority pick early zeros reuse weights)
   return .stable f
 
 def source (I : Box Int n) : Plan n h k → Coord n h k → List Ratio
@@ -1138,19 +1286,19 @@ def source (I : Box Int n) : Plan n h k → Coord n h k → List Ratio
 
 def evaluate (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
     (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
-    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) :
+    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) (weights : Bool := false) :
     Option (List (Bounds Word)) :=
-  finish (source I (plan (M := Id) m I mode priority pick early zeros reuse))
+  finish (source I (plan (M := Id) m I mode priority pick early zeros reuse weights))
 
 private theorem includes_found (hi : low I ≤ high I) {q : Coord n h k} {v : ℚ}
     (hv : Found m I q v) (mode : Mode) (priority : Priority n h k)
-    (pick : Selector n h k) (early zeros reuse : Bool) : Includes (search m I mode priority pick early zeros reuse) q v := by
+    (pick : Selector n h k) (early zeros reuse weights : Bool) : Includes (search m I mode priority pick early zeros reuse weights) q v := by
   obtain ⟨s,_,same,hs⟩ := hv
   have h := extrema_limit hi hs
   rw [same] at h
-  have closed : IsClosed {z | Includes (search m I mode priority pick early zeros reuse) q z} := by
+  have closed : IsClosed {z | Includes (search m I mode priority pick early zeros reuse weights) q z} := by
     unfold Includes
-    cases (search m I mode priority pick early zeros reuse).best with
+    cases (search m I mode priority pick early zeros reuse weights).best with
     | none => simp
     | some tab =>
       simp
@@ -1158,36 +1306,36 @@ private theorem includes_found (hi : low I ≤ high I) {q : Coord n h k} {v : �
       exact isClosed_Icc
   refine closure_minimal ?_ closed h
   rintro _ ⟨x,hx,rfl⟩
-  exact (search_spec m I mode priority pick early zeros reuse).2 s x hx q
+  exact (search_spec m I mode priority pick early zeros reuse weights).2 s x hx q
 
 /-- All traversals return identical rational extrema, even when
 the strict domain is empty or an extremum would overflow binary64. -/
 theorem endpoints_eq (m : Model n h k) (hi : low I ≤ high I) (q : Coord n h k)
     (mode : Mode := .selective) (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
-    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) :
-    endpoints (search m I mode priority pick early zeros reuse) q = endpoints (search m I .whole) q := by
+    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) (weights : Bool := false) :
+    endpoints (search m I mode priority pick early zeros reuse weights) q = endpoints (search m I .whole) q := by
   have compare (a b : Mode) (p r : Priority n h k) (f g : Selector n h k)
-      (ea eb za zb ra rb : Bool) (ta : Table n h k)
-      (ha : (search m I a p f ea za ra).best = some ta) :
-      ∃ tb, (search m I b r g eb zb rb).best = some tb ∧
+      (ea eb za zb ra rb wa wb : Bool) (ta : Table n h k)
+      (ha : (search m I a p f ea za ra wa).best = some ta) :
+      ∃ tb, (search m I b r g eb zb rb wb).best = some tb ∧
         (tb.get q).lo ≤ (ta.get q).lo ∧ (ta.get q).hi ≤ (tb.get q).hi := by
-    obtain ⟨l,u⟩ := (search_spec m I a p f ea za ra).1 ta ha q
-    obtain ⟨tb,hb,hl⟩ := includes_found hi l b r g eb zb rb
-    obtain ⟨tc,hc,hu⟩ := includes_found hi u b r g eb zb rb
+    obtain ⟨l,u⟩ := (search_spec m I a p f ea za ra wa).1 ta ha q
+    obtain ⟨tb,hb,hl⟩ := includes_found hi l b r g eb zb rb wb
+    obtain ⟨tc,hc,hu⟩ := includes_found hi u b r g eb zb rb wb
     cases Option.some.inj (hb.symm.trans hc)
     exact ⟨_,hb,Rat.cast_le.mp hl.1,Rat.cast_le.mp hu.2⟩
   unfold endpoints
-  cases ha : (search m I mode priority pick early zeros reuse).best with
+  cases ha : (search m I mode priority pick early zeros reuse weights).best with
   | none =>
     cases hb : (search m I .whole).best with
     | none => rfl
     | some tb =>
-      obtain ⟨_,he,_⟩ := compare .whole mode inactiveFirst priority descending pick false early false zeros false reuse tb hb
+      obtain ⟨_,he,_⟩ := compare .whole mode inactiveFirst priority descending pick false early false zeros false reuse false weights tb hb
       rw [ha] at he
       contradiction
   | some ta =>
-    obtain ⟨tb,hb,l,u⟩ := compare mode .whole priority inactiveFirst pick descending early false zeros false reuse false ta ha
-    obtain ⟨tc,hc,l',u'⟩ := compare .whole mode inactiveFirst priority descending pick false early false zeros false reuse tb hb
+    obtain ⟨tb,hb,l,u⟩ := compare mode .whole priority inactiveFirst pick descending early false zeros false reuse false weights false ta ha
+    obtain ⟨tc,hc,l',u'⟩ := compare .whole mode inactiveFirst priority descending pick false early false zeros false reuse false weights tb hb
     cases Option.some.inj (ha.symm.trans hc)
     simp only [hb,le_antisymm l' l,le_antisymm u u']
 
@@ -1208,12 +1356,12 @@ theorem selector_endpoints_eq (m : Model n h k) (hi : low I ≤ high I) (mode : 
 /-- Exact agreement of the returned words, including the encoding of zero. -/
 theorem mode_eq (m : Model n h k) (hi : low I ≤ high I) (mode : Mode)
     (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
-    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) :
-    evaluate m I mode priority pick early zeros reuse = evaluate m I .whole := by
+    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) (weights : Bool := false) :
+    evaluate m I mode priority pick early zeros reuse weights = evaluate m I .whole := by
   simp only [evaluate,plan,Bind.bind,Pure.pure]
   cases factors (M := Id) m I with
   | some _ => rfl
-  | none => exact congrArg finish (funext (fun q => endpoints_eq m hi q mode priority pick early zeros reuse))
+  | none => exact congrArg finish (funext (fun q => endpoints_eq m hi q mode priority pick early zeros reuse weights))
 
 /-- Scheduling is independent of the pruning mode. Even a priority
 depending on the evolving incumbent preserves every returned word. -/
@@ -1263,6 +1411,21 @@ theorem reuse_eq (m : Model n h k) (hi : low I ≤ high I) (mode : Mode)
   (mode_eq m hi mode priority pick early zeros true).trans
     (mode_eq m hi mode priority pick early zeros).symm
 
+theorem weight_endpoints_eq (m : Model n h k) (hi : low I ≤ high I) (mode : Mode)
+    (priority : Priority n h k) (pick : Selector n h k) (early zeros reuse : Bool)
+    (q : Coord n h k) :
+    endpoints (search m I mode priority pick early zeros reuse true) q =
+      endpoints (search m I mode priority pick early zeros reuse) q :=
+  (endpoints_eq m hi q mode priority pick early zeros reuse true).trans
+    (endpoints_eq m hi q mode priority pick early zeros reuse).symm
+
+theorem weight_reuse_eq (m : Model n h k) (hi : low I ≤ high I) (mode : Mode)
+    (priority : Priority n h k) (pick : Selector n h k) (early zeros reuse : Bool) :
+    evaluate m I mode priority pick early zeros reuse true =
+      evaluate m I mode priority pick early zeros reuse :=
+  (mode_eq m hi mode priority pick early zeros reuse true).trans
+    (mode_eq m hi mode priority pick early zeros reuse).symm
+
 theorem selective_eq (m : Model n h k) (hi : low I ≤ high I) :
     evaluate m I .selective = evaluate m I .whole := mode_eq m hi .selective
 
@@ -1281,28 +1444,28 @@ theorem adaptive_eq (m : Model n h k) (hi : low I ≤ high I) :
 theorem exact_candidates (hi : InputBox D I) (hm : Represents scale m θ t) (q : Coord n h k)
     (mode : Mode := .whole)
     (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
-    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) :
-    ExactList (source I (plan (M := Id) m I mode priority pick early zeros reuse) q) (closure (rangeOf (regular θ D) θ t q)) := by
+    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) (weights : Bool := false) :
+    ExactList (source I (plan (M := Id) m I mode priority pick early zeros reuse weights) q) (closure (rangeOf (regular θ D) θ t q)) := by
   have h := GradientSubdivision.exact_candidates hi hm q
   simp only [plan,GradientSubdivision.plan,Bind.bind,Pure.pure] at h ⊢
   cases hf : factors (M := Id) m I <;> rw [hf] at h
-  · exact exact_search hi hm q mode priority pick early zeros reuse
+  · exact exact_search hi hm q mode priority pick early zeros reuse weights
   exact h
 
 theorem evaluate_iff (hi : InputBox D I) (hm : Represents scale m θ t)
     (mode : Mode := .whole)
     (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
-    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) :
-    (∃ R, evaluate m I mode priority pick early zeros reuse = some R) ↔ (regular θ D).Nonempty ∧ AllFit (regular θ D) θ t :=
-  GradientBoundary.finish_iff (fun q => exact_candidates hi hm q mode priority pick early zeros reuse)
+    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) (weights : Bool := false) :
+    (∃ R, evaluate m I mode priority pick early zeros reuse weights = some R) ↔ (regular θ D).Nonempty ∧ AllFit (regular θ D) θ t :=
+  GradientBoundary.finish_iff (fun q => exact_candidates hi hm q mode priority pick early zeros reuse weights)
 
 theorem evaluate_optimal (hi : InputBox D I) (hm : Represents scale m θ t)
-    {R : List (Bounds Word)} {mode : Mode} {priority : Priority n h k} {pick : Selector n h k} {early zeros reuse : Bool}
-    (hr : evaluate m I mode priority pick early zeros reuse = some R) :
+    {R : List (Bounds Word)} {mode : Mode} {priority : Priority n h k} {pick : Selector n h k} {early zeros reuse weights : Bool}
+    (hr : evaluate m I mode priority pick early zeros reuse weights = some R) :
     (∀ y ∈ regular θ D, HasFDerivAt (ReluTwoHidden.loss y t)
       (ReluTwoHidden.pairing (ReluTwoHidden.gradient θ y t)) θ) ∧
       OptimalTable (regular θ D) θ t R :=
-  GradientBoundary.finish_optimal (fun q => exact_candidates hi hm q mode priority pick early zeros reuse) hr
+  GradientBoundary.finish_optimal (fun q => exact_candidates hi hm q mode priority pick early zeros reuse weights) hr
 
 /-- Pruning during construction of either hidden layer preserves the
 least finite binary64 enclosure across all strict inputs. -/
@@ -1313,14 +1476,14 @@ theorem binary64_subtree {F : Type} {bits : F → Word} {X : Box F n}
     (hne : (regular θ (domain (decode bits) X)).Nonempty)
     (hf : AllFit (regular θ (domain (decode bits) X)) θ t) (mode : Mode := .whole)
     (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending)
-    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) :
-    ∃ R, evaluate (model bits W b U d v c T) (GradientOptimal.box bits X) mode priority pick early zeros reuse = some R ∧
+    (early : Bool := false) (zeros : Bool := false) (reuse : Bool := false) (weights : Bool := false) :
+    ∃ R, evaluate (model bits W b U d v c T) (GradientOptimal.box bits X) mode priority pick early zeros reuse weights = some R ∧
       (∀ y ∈ regular θ (domain (decode bits) X), HasFDerivAt (ReluTwoHidden.loss y t)
         (ReluTwoHidden.pairing (ReluTwoHidden.gradient θ y t)) θ) ∧
       OptimalTable (regular θ (domain (decode bits) X)) θ t R := by
   have hi := input_box (X := X) (bits := bits) (hne.mono (fun _ h => h.1))
   have hr := GradientOptimal.model_rep hm
-  obtain ⟨R,hR⟩ := (evaluate_iff hi hr mode priority pick early zeros reuse).mpr ⟨hne,hf⟩
+  obtain ⟨R,hR⟩ := (evaluate_iff hi hr mode priority pick early zeros reuse weights).mpr ⟨hne,hf⟩
   exact ⟨R,hR,evaluate_optimal hi hr hR⟩
 
 end GeneralizedIntervalArithmetic.GradientSubtree

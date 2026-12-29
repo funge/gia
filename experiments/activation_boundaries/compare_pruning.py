@@ -16,6 +16,8 @@ ZERO = " --zero-leaves"
 LEAVES = tuple(mode + ZERO for mode in (BASE, *RETIRE))
 REUSE = " --reuse-biases"
 BIASES = tuple(mode + REUSE for mode in (BASE, WHOLE, *LEAVES))
+WEIGHTS = " --reuse-weights"
+COLUMNS = tuple(mode + WEIGHTS for mode in (WHOLE, BASE, *BIASES))
 
 
 def additional_networks():
@@ -55,7 +57,7 @@ def compare(networks):
         return [row.split() for row in rows]
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        futures = {mode: pool.submit(profile, mode) for mode in MODES + ORDERS + CUTS + RETIRE + LEAVES + BIASES}
+        futures = {mode: pool.submit(profile, mode) for mode in MODES + ORDERS + CUTS + RETIRE + LEAVES + BIASES + COLUMNS}
         answers = [expected(data)[1] for data in networks]
         rows = {mode: future.result() for mode, future in futures.items()}
 
@@ -72,12 +74,23 @@ def compare(networks):
                     jobs = fields[0]*size
                     fields[3:3] = [jobs, jobs]
                     results[i][0] = ":".join(map(str, fields))
-                if mode in BIASES:
+                prior = mode.removesuffix(WEIGHTS)
+                if mode in COLUMNS:
+                    searches = fields.pop()
+                    uses = fields.pop()
+                    box, _, b, _, d, *_ = networks[i]
+                    assert 0 <= searches <= (len(box) + len(b))*fields[0]
+                    assert 2*searches <= uses <= max(len(b), len(d))*searches
+                    original = list(map(int, rows[prior][i][0].split(":")))
+                    assert fields[:4] == original[:4] and fields[5:] == original[5:]
+                    assert searches <= fields[4] and fields[4] + uses - searches == original[4]
+                    fields[4] = original[4]
+                if prior in BIASES:
                     scans = fields.pop()
                     scaled = fields.pop()
                     _, _, b, _, d, *_ = networks[i]
                     assert 0 <= scans <= fields[0] and scans <= scaled <= scans*(len(b)+len(d)+1)
-                    original = list(map(int, rows[mode.removesuffix(REUSE)][i][0].split(":")))
+                    original = list(map(int, rows[prior.removesuffix(REUSE)][i][0].split(":")))
                     assert fields[:4] == original[:4] and fields[5:] == original[5:]
                     assert fields[4] + scaled == original[4]
                     fields[4] += scaled
@@ -87,7 +100,7 @@ def compare(networks):
                     assert 0 <= seed <= direct and fields[4] + direct <= fields[3]
                     # These fixed schedules ignore profiling counters. Every
                     # direct evaluation replaces exactly one ordinary solve.
-                    base = mode.removesuffix(REUSE).removesuffix(ZERO)
+                    base = prior.removesuffix(REUSE).removesuffix(ZERO)
                     original = list(map(int, rows[base][i][0].split(":")))
                     assert fields[:4] == original[:4] and fields[5:] == original[5:]
                     assert fields[4] + direct == original[4]
@@ -99,7 +112,7 @@ def compare(networks):
                     assert 0 <= fields[4] <= fields[3]
                 if mode in CUTS[1:]:
                     assert 0 <= fields.pop() <= fields[1]
-                if mode in ORDERS or mode in CUTS or mode in RETIRE or mode in LEAVES or mode in BIASES:
+                if mode in ORDERS or mode in CUTS or mode in RETIRE or mode in LEAVES or mode in BIASES or mode in COLUMNS:
                     leads = fields.pop()
                     assert 0 <= leads <= fields[1]
                     if "--active-first" in mode:
@@ -124,6 +137,7 @@ def compare(networks):
     comparisons.extend((mode, mode + EARLY) for mode in (WHOLE, BASE))
     comparisons.extend((mode.removesuffix(ZERO), mode) for mode in LEAVES)
     comparisons.extend((mode.removesuffix(REUSE), mode) for mode in BIASES)
+    comparisons.extend((mode.removesuffix(WEIGHTS), mode) for mode in COLUMNS)
     for base, order in comparisons:
         delta = [solves(b) - solves(a) for a, b in
                  zip(rows[base], rows[order], strict=True)]
