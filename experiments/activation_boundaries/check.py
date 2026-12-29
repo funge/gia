@@ -203,7 +203,7 @@ def symmetric():
     return request(data), "22 " + ",".join(pairs + [f"{one}:{one}"])
 
 
-def check(mode, order=None, *, selection=None):
+def check(mode, order=None, *, selection=None, early=False):
     adaptive = mode != "exhaustive"
     prune = mode == "pruned"
     choose = mode == "adaptive-pruning"
@@ -225,13 +225,15 @@ def check(mode, order=None, *, selection=None):
         requests.append(row)
         answers.append(("symmetric", answer))
     flags = ([order] if order else []) + ([selection] if selection else [])
+    if early:
+        flags.append("--retire-inactive")
     args = ("--" + mode, *flags, "--profile") if adaptive else ()
     # Keep each independent Lean process small.
     with ThreadPoolExecutor(max_workers=4) as pool:
         batches = [requests[i:i+10] for i in range(0, len(requests), 10)]
         rows = [row for batch in pool.map(lambda bs: run(bs, args), batches) for row in batch]
     pairs = unknowns = stable = regions = 0
-    leaves = splits = pruned = 0
+    leaves = splits = pruned = zeros = finished = 0
     capacity = requested = executed = 0
     eligible = tried = retired = active_leads = reordered = 0
     jobs = skipped = possible = tested = solved = 0
@@ -240,6 +242,13 @@ def check(mode, order=None, *, selection=None):
             tag, output = got.split()
             if tag not in ("invalid", "stable"):
                 visited, expanded, removed, *work = map(int, tag.split(":"))
+                done = 0
+                if early:
+                    done = work.pop()
+                    dropped = work.pop()
+                    assert 0 <= done <= dropped
+                    zeros += dropped
+                    finished += done
                 if selection:
                     changed = work.pop()
                     assert 0 <= changed <= expanded
@@ -250,7 +259,7 @@ def check(mode, order=None, *, selection=None):
                     if order == "--active-first":
                         assert leads == expanded
                     active_leads += leads
-                if selective:
+                if selective or early:
                     if choose:
                         work, decisions = work[:2], work[2:]
                         candidates, attempts, wins = decisions
@@ -270,6 +279,8 @@ def check(mode, order=None, *, selection=None):
                     n, h, k = map(int, line.split()[:3])
                     size = h*(n+1) + k*(h+2) + 1
                     assert (size if visited else 0) <= ran <= incoming <= size*visited
+                    if not selective:
+                        assert ran == incoming
                     capacity += size*visited
                     requested += incoming
                     executed += ran
@@ -289,11 +300,14 @@ def check(mode, order=None, *, selection=None):
                 else:
                     assert not work
                 count = int(answer.split()[0])
-                assert visited <= count and visited + removed <= expanded + 1
-                if not removed:
+                assert visited <= count and visited + removed + done <= expanded + 1
+                if not removed and not done:
                     assert visited == count
                 stats = visited, expanded, removed
-                if selection:
+                if early:
+                    if name == "no_seed":
+                        assert visited > 0 and done == 0
+                elif selection:
                     if name == "repeated":
                         assert changed == 0  # Equal scores keep descending order.
                 elif order:
@@ -358,7 +372,10 @@ def check(mode, order=None, *, selection=None):
     if subtree:
         print(f"PASS {stable} direct sweeps, visited {leaves}/{regions} strict regions, "
               f"expanded {splits} splits, pruned {pruned} subtrees")
-        if selective:
+        if early:
+            assert zeros > 0
+            print(f"Retired {zeros} inactive coordinates, finished {finished} children early")
+        if selective or early:
             print(f"Of {capacity} coordinates in visited regions, {requested} reached leaves "
                   f"and {executed} required exact search")
         if order:
@@ -403,6 +420,23 @@ def check_witness_selection():
     print("PASS witness-aware selection after the first strict leaf")
 
 
+def check_retirement():
+    """Check both layers and a zero that extends the active-side range."""
+    data = [
+        net([(-1, 1)], [(1,)], [0], [(1,)], [1], [0], 1, 0),
+        net([(-1, 1)], [(1,)], [2], [(1,)], [-2], [0], 1, 0),
+        net([(-1, 1)], [(1,)], [2], [(1,)], [-2], [1], 1, 0),
+        dict(subtree_cases())["across_layers"],
+    ]
+    args = ("--affine", "--active-first", "--retire-inactive", "--profile")
+    rows = run([request(m) for m in data], args)
+    counts = ["2:1:0:9:6:1:3:0", "2:1:0:9:6:1:3:0",
+              "2:1:0:11:9:1:1:0", "3:3:0:11:10:3:12:1"]
+    for m, row, tag in zip(data, rows, counts, strict=True):
+        assert row == f"{tag} {expected(m)[1]}", row
+    print("PASS inactive zeros in both layers, including a child with no jobs left")
+
+
 def check_plain():
     """Exercise the proved evaluator without the driver's work counters."""
     data = dict(fixtures())
@@ -418,6 +452,9 @@ def check_plain():
     schedules.extend([("--subtree", "--balanced"), ("--adaptive-pruning", "--active-seed", "--balanced")])
     schedules.extend([("--affine", "--witness-aware"),
                       ("--adaptive-pruning", "--active-seed", "--witness-aware")])
+    schedules.extend([("--selective", "--retire-inactive"),
+                      ("--quadratic", "--active-seed", "--balanced", "--retire-inactive"),
+                      ("--adaptive-pruning", "--active-first", "--witness-aware", "--retire-inactive")])
     for args in [(mode,) for mode in modes] + schedules:
         rows = run([request(data[name]) for name in names], args)
         for name, row in zip(names, rows, strict=True):
@@ -426,6 +463,9 @@ def check_plain():
 
 
 if __name__ == "__main__":
+    check_retirement()
+    check("affine", "--active-first", early=True)
+    check("subtree", "--active-first", early=True)
     check("affine", "--active-first", selection="--witness-aware")
     check("affine", "--active-first", selection="--balanced")
     check("adaptive-pruning", "--active-first")

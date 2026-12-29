@@ -336,6 +336,58 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
     b.best.any fun t =>
       (List.finRange 3).map (fun l => (t.get (.output l)).hi / (scale : ℚ)^7) == [2,7/2,3]
 
+-- On the active side x > 0 the second bias derivative is 1+x
+-- and the weight derivative is (1+x)(2+x). Both need a new zero
+-- from the inactive side. Only the output row already includes zero.
+#guard
+  let m : Model 1 1 1 :=
+    ⟨fun _ _ => scale,fun _ => 2*scale,fun _ _ => scale,
+     fun _ => -2*scale,fun _ => scale,scale⟩
+  let I : Box Int 1 := fun _ => ⟨-scale,scale⟩
+  let a := search m I .affine activeFirst descending true
+  let b := search m I .affine inactiveFirst descending true
+  let unit := (scale : ℚ)^7
+  (a.zeroRetired,a.requested,a.solved) == (1,11,9) &&
+    (b.zeroRetired,b.requested,b.solved) == (0,12,12) &&
+    a.best.any fun t =>
+      let u := t.get (.weight₂ 0 0)
+      let d := t.get (.bias₂ 0)
+      (u.lo,u.hi,d.lo,d.hi) == (0,6*unit,0,2*unit)
+
+-- Even without a leaf screen the first strict leaf supplies a full
+-- table. Its sibling can skip the first weight, bias and U column.
+#guard
+  let m : Model 1 1 1 :=
+    ⟨fun _ _ => scale,fun _ => 0,fun _ _ => scale,
+     fun _ => scale,fun _ => 0,scale⟩
+  let I : Box Int 1 := fun _ => ⟨-scale,scale⟩
+  let a := search m I .whole activeFirst
+  let b := search m I .whole activeFirst descending true
+  (a.solved,b.solved,b.zeroRetired) == (12,9,3)
+
+-- A crossing screen leaves just the output weight live. The
+-- inactive second-layer child can finish without a leaf screen.
+#guard
+  let m : Model 1 2 1 :=
+    ⟨fun _ _ => scale,![-scale,0],fun _ j => if j == 0 then 0 else scale,
+     fun _ => -(scale/2),fun _ => 0,scale⟩
+  let I : Box Int 1 := fun _ => ⟨-2*scale,2*scale⟩
+  let a := search m I .affine activeFirst
+  let b := search m I .affine activeFirst descending true
+  (a.leaves,a.requested,a.solved) == (4,20,10) &&
+    (b.leaves,b.requested,b.solved,b.finished) == (3,11,10,1)
+
+-- A pinned second layer cannot supply witnesses, even if every
+-- gradient formula downstream of the first layer would vanish.
+#guard
+  let m : Model 1 1 1 :=
+    ⟨fun _ _ => scale,fun _ => 0,fun _ _ => 0,
+     fun _ => 0,fun _ => 0,scale⟩
+  let I : Box Int 1 := fun _ => ⟨-scale,scale⟩
+  let b := search m I .adaptive activeSeed witnessAware true
+  (b.leaves,b.zeroRetired,b.finished) == (0,0,0) &&
+    (evaluate m I .adaptive activeSeed witnessAware true).isNone
+
 theorem first_leaf {n h k : ℕ} (m : Model n h k) (ps : List (GradientClip.Point n)) :
     screen .selective true m ps {} full = full := rfl
 

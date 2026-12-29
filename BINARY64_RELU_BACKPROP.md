@@ -261,6 +261,10 @@ the same tight binary64 table.
 [Witness-aware boundary selection](GRADIENT_WIDTH.md#witness-aware-boundary-selection)
 favors neurons whose inactive side forces many live gradient coordinates
 to zero inside the ranges already established by earlier leaves.
+[Early retirement](GRADIENT_WIDTH.md#early-retirement-of-inactive-gradient-coordinates)
+uses that same test after entering an inactive child. It skips covered
+coordinates before the next enclosure or exact search. If no work
+remains, it finishes the child immediately.
 
 ### Proved examples
 
