@@ -203,7 +203,7 @@ def symmetric():
     return request(data), "22 " + ",".join(pairs + [f"{one}:{one}"])
 
 
-def check(mode, order=None, *, selection=None, early=False, direct=False, reuse=False):
+def check(mode, order=None, *, selection=None, early=False, direct=False, reuse=False, weights=False):
     adaptive = mode != "exhaustive"
     prune = mode == "pruned"
     choose = mode == "adaptive-pruning"
@@ -231,6 +231,8 @@ def check(mode, order=None, *, selection=None, early=False, direct=False, reuse=
         flags.append("--zero-leaves")
     if reuse:
         flags.append("--reuse-biases")
+    if weights:
+        flags.append("--reuse-weights")
     args = ("--" + mode, *flags, "--profile") if adaptive else ()
     # Keep each independent Lean process small.
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -239,7 +241,7 @@ def check(mode, order=None, *, selection=None, early=False, direct=False, reuse=
     pairs = unknowns = stable = regions = 0
     leaves = splits = pruned = zeros = finished = 0
     capacity = requested = executed = direct_zeros = seed_zeros = 0
-    scaled = scans = 0
+    scaled = scans = shared_weights = column_searches = 0
     eligible = tried = retired = active_leads = reordered = 0
     jobs = skipped = possible = tested = solved = 0
     for line, (name, answer), got in zip(requests, answers, rows, strict=True):
@@ -247,7 +249,12 @@ def check(mode, order=None, *, selection=None, early=False, direct=False, reuse=
             tag, output = got.split()
             if tag not in ("invalid", "stable"):
                 visited, expanded, removed, *work = map(int, tag.split(":"))
-                hits = initial = biases = passes = 0
+                hits = initial = biases = passes = uses = columns = 0
+                if weights:
+                    columns = work.pop()
+                    uses = work.pop()
+                    shared_weights += uses
+                    column_searches += columns
                 if reuse:
                     passes = work.pop()
                     biases = work.pop()
@@ -276,7 +283,7 @@ def check(mode, order=None, *, selection=None, early=False, direct=False, reuse=
                     if order == "--active-first":
                         assert leads == expanded
                     active_leads += leads
-                if selective or early or direct or reuse:
+                if selective or early or direct or reuse or weights:
                     if choose:
                         work, decisions = work[:2], work[2:]
                         candidates, attempts, wins = decisions
@@ -296,11 +303,14 @@ def check(mode, order=None, *, selection=None, early=False, direct=False, reuse=
                     n, h, k = map(int, line.split()[:3])
                     size = h*(n+1) + k*(h+2) + 1
                     assert 0 <= passes <= visited and passes <= biases <= passes*(h+k+1)
+                    assert 0 <= columns <= min((n+h)*visited, ran)
+                    assert 2*columns <= uses <= max(h,k)*columns
+                    independent = ran + uses - columns
                     assert 0 <= initial <= size
-                    assert (size if visited else 0) <= ran + hits + biases <= incoming <= size*visited
-                    assert ran + biases >= (size - initial if visited else 0)
+                    assert (size if visited else 0) <= independent + hits + biases <= incoming <= size*visited
+                    assert independent + biases >= (size - initial if visited else 0)
                     if not selective:
-                        assert ran + hits + biases == incoming
+                        assert independent + hits + biases == incoming
                     capacity += size*visited
                     requested += incoming
                     executed += ran
@@ -324,7 +334,7 @@ def check(mode, order=None, *, selection=None, early=False, direct=False, reuse=
                 if not removed and not done:
                     assert visited == count
                 stats = visited, expanded, removed
-                if early or direct or reuse:
+                if early or direct or reuse or weights:
                     if name == "no_seed":
                         assert visited > 0 and done == 0
                 elif selection:
@@ -395,9 +405,12 @@ def check(mode, order=None, *, selection=None, early=False, direct=False, reuse=
         if early:
             assert zeros > 0
             print(f"Retired {zeros} inactive coordinates, finished {finished} children early")
-        if selective or early or direct or reuse:
+        if selective or early or direct or reuse or weights:
             print(f"Of {capacity} coordinates in visited regions, {requested} reached leaves "
                   f"and {executed} required exact search")
+        if weights:
+            assert 0 < column_searches < shared_weights
+            print(f"Scaled {shared_weights} weights from {column_searches} column searches")
         if reuse:
             assert 0 < scans < scaled
             print(f"Scaled {scaled} biases from {scans} residual scans")
@@ -475,6 +488,32 @@ def check_zero_leaves():
     print("PASS exact cancellation at the first leaf and new zero endpoints later")
 
 
+def check_xor():
+    """The ReLU XOR fixture from tests/XorNetworks.lean, in binary64."""
+    def model(box, target):
+        return net(box, [(1, 1), (1, 1)], [-0.5, -1.5], [(1, 1), (0, 1)],
+                   [1, 1], [2, -8], 6, target)
+
+    boxes = [model([(v-1/32, v+1/32) for v in bits], bits[0] ^ bits[1])
+             for bits in product((0, 1), repeat=2)]
+    boxes.append(model([(0, 1), (0, 1)], 1))
+    args = ("--subtree", "--zero-leaves", "--reuse-biases", "--reuse-weights", "--profile")
+    for i, (m, row) in enumerate(zip(boxes, run(list(map(request, boxes)), args), strict=True)):
+        tag, answer = row.split()
+        assert answer == expected(m)[1] and answer != "none"
+        if i < 4:
+            assert tag == "stable"
+        else:
+            fields = list(map(int, tag.split(":")))
+            assert fields[0] == 3 and fields[-2:] == [10, 5], fields
+            # The second column of U shares e*a₂. At x₁+x₂=13/8
+            # its two signed multiples hit opposite interior extrema.
+            pairs = [tuple(decode(int(w)) for w in pair.split(":"))
+                     for pair in answer.split(",")]
+            assert pairs[7] == (-1, Q(1, 8)) and pairs[11] == (Q(-1, 2), 4)
+    print("PASS XOR gradients on four neighborhoods and the crossing unit square")
+
+
 def check_plain():
     """Exercise the proved evaluator without the driver's work counters."""
     data = dict(fixtures())
@@ -499,6 +538,9 @@ def check_plain():
     schedules.extend([("--subtree", "--reuse-biases"),
                       ("--adaptive-pruning", "--active-seed", "--witness-aware",
                        "--retire-inactive", "--zero-leaves", "--reuse-biases")])
+    schedules.extend([("--subtree", "--reuse-weights"),
+                      ("--adaptive-pruning", "--active-seed", "--witness-aware",
+                       "--retire-inactive", "--zero-leaves", "--reuse-biases", "--reuse-weights")])
     for args in [(mode,) for mode in modes] + schedules:
         rows = run([request(data[name]) for name in names], args)
         for name, row in zip(names, rows, strict=True):
@@ -507,6 +549,9 @@ def check_plain():
 
 
 if __name__ == "__main__":
+    check_xor()
+    check("subtree", "--active-first", weights=True)
+    check("affine", "--active-first", early=True, direct=True, reuse=True, weights=True)
     check("subtree", "--active-first", reuse=True)
     check("affine", "--active-first", early=True, direct=True, reuse=True)
     check_zero_leaves()

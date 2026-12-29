@@ -274,6 +274,10 @@ the region's segments.
 let each feasible leaf scan the affine residual once, then multiply
 its exact endpoints by the signed coefficient of each remaining bias.
 This works even if earlier leaves already cover the output bias.
+[Shared quadratic extrema](GRADIENT_WIDTH.md#shared-quadratic-extrema-for-weights)
+let a column of hidden weights reuse one exact product search at a
+feasible leaf. The [XOR example](XOR_NETWORKS.md) shows a maximum and a
+minimum recovered from the same interior witness.
 
 ### Proved examples
 

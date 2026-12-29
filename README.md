@@ -11,6 +11,10 @@ prediction bounds and a conditional directed-program enclosure.
 the real sigmoid and proves classification from logit signs.
 [One-hidden-layer ReLU inference](RELU_NETWORK_INFERENCE.md) proves layerwise
 enclosure and checks the loss of shared-input correlation.
+[ReLU backpropagation](BINARY64_RELU_BACKPROP.md) covers derivatives
+and binary64 gradient enclosures. The [XOR case study](XOR_NETWORKS.md)
+compares two classifiers' sharp input tolerances and exhibits a gradient
+extremum missed by corner sampling.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion

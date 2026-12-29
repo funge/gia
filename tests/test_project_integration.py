@@ -11,6 +11,7 @@ import unittest
 PROJECT = pathlib.Path(__file__).resolve().parents[1]
 EXECUTABLE_CLIENTS = {"experiments/activation_boundaries/Main.lean", "hardware/MixedMain.lean", "hardware/Main.lean", "experiments/accuracy_search/Main.lean", "experiments/key_two_corner/Main.lean"}
 SEMANTIC_FIXTURES = {
+    "XorNetworks.lean": "GeneralizedIntervalArithmetic.XorNetworks",
     "GradientSubtree.lean": "GeneralizedIntervalArithmetic.GradientSubtreeChecks",
     "GradientPruning.lean": "GeneralizedIntervalArithmetic.GradientPruningChecks",
     "GradientSubdivision.lean": "GeneralizedIntervalArithmetic.GradientSubdivisionChecks",
