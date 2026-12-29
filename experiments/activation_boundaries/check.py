@@ -203,7 +203,7 @@ def symmetric():
     return request(data), "22 " + ",".join(pairs + [f"{one}:{one}"])
 
 
-def check(mode, order=None, *, selection=None, early=False, direct=False):
+def check(mode, order=None, *, selection=None, early=False, direct=False, reuse=False):
     adaptive = mode != "exhaustive"
     prune = mode == "pruned"
     choose = mode == "adaptive-pruning"
@@ -229,6 +229,8 @@ def check(mode, order=None, *, selection=None, early=False, direct=False):
         flags.append("--retire-inactive")
     if direct:
         flags.append("--zero-leaves")
+    if reuse:
+        flags.append("--reuse-biases")
     args = ("--" + mode, *flags, "--profile") if adaptive else ()
     # Keep each independent Lean process small.
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -237,6 +239,7 @@ def check(mode, order=None, *, selection=None, early=False, direct=False):
     pairs = unknowns = stable = regions = 0
     leaves = splits = pruned = zeros = finished = 0
     capacity = requested = executed = direct_zeros = seed_zeros = 0
+    scaled = scans = 0
     eligible = tried = retired = active_leads = reordered = 0
     jobs = skipped = possible = tested = solved = 0
     for line, (name, answer), got in zip(requests, answers, rows, strict=True):
@@ -244,7 +247,12 @@ def check(mode, order=None, *, selection=None, early=False, direct=False):
             tag, output = got.split()
             if tag not in ("invalid", "stable"):
                 visited, expanded, removed, *work = map(int, tag.split(":"))
-                hits = initial = 0
+                hits = initial = biases = passes = 0
+                if reuse:
+                    passes = work.pop()
+                    biases = work.pop()
+                    scaled += biases
+                    scans += passes
                 if direct:
                     initial = work.pop()
                     hits = work.pop()
@@ -268,7 +276,7 @@ def check(mode, order=None, *, selection=None, early=False, direct=False):
                     if order == "--active-first":
                         assert leads == expanded
                     active_leads += leads
-                if selective or early or direct:
+                if selective or early or direct or reuse:
                     if choose:
                         work, decisions = work[:2], work[2:]
                         candidates, attempts, wins = decisions
@@ -287,11 +295,12 @@ def check(mode, order=None, *, selection=None, early=False, direct=False):
                     incoming, ran = work
                     n, h, k = map(int, line.split()[:3])
                     size = h*(n+1) + k*(h+2) + 1
+                    assert 0 <= passes <= visited and passes <= biases <= passes*(h+k+1)
                     assert 0 <= initial <= size
-                    assert (size if visited else 0) <= ran + hits <= incoming <= size*visited
-                    assert ran >= (size - initial if visited else 0)
+                    assert (size if visited else 0) <= ran + hits + biases <= incoming <= size*visited
+                    assert ran + biases >= (size - initial if visited else 0)
                     if not selective:
-                        assert ran + hits == incoming
+                        assert ran + hits + biases == incoming
                     capacity += size*visited
                     requested += incoming
                     executed += ran
@@ -315,7 +324,7 @@ def check(mode, order=None, *, selection=None, early=False, direct=False):
                 if not removed and not done:
                     assert visited == count
                 stats = visited, expanded, removed
-                if early or direct:
+                if early or direct or reuse:
                     if name == "no_seed":
                         assert visited > 0 and done == 0
                 elif selection:
@@ -386,9 +395,12 @@ def check(mode, order=None, *, selection=None, early=False, direct=False):
         if early:
             assert zeros > 0
             print(f"Retired {zeros} inactive coordinates, finished {finished} children early")
-        if selective or early or direct:
+        if selective or early or direct or reuse:
             print(f"Of {capacity} coordinates in visited regions, {requested} reached leaves "
                   f"and {executed} required exact search")
+        if reuse:
+            assert 0 < scans < scaled
+            print(f"Scaled {scaled} biases from {scans} residual scans")
         if direct:
             assert 0 < seed_zeros < direct_zeros
             print(f"Supplied {direct_zeros} zeros directly, including {seed_zeros} at first leaves")
@@ -484,6 +496,9 @@ def check_plain():
     schedules.extend([("--subtree", "--zero-leaves"),
                       ("--adaptive-pruning", "--active-seed", "--witness-aware",
                        "--retire-inactive", "--zero-leaves")])
+    schedules.extend([("--subtree", "--reuse-biases"),
+                      ("--adaptive-pruning", "--active-seed", "--witness-aware",
+                       "--retire-inactive", "--zero-leaves", "--reuse-biases")])
     for args in [(mode,) for mode in modes] + schedules:
         rows = run([request(data[name]) for name in names], args)
         for name, row in zip(names, rows, strict=True):
@@ -492,6 +507,8 @@ def check_plain():
 
 
 if __name__ == "__main__":
+    check("subtree", "--active-first", reuse=True)
+    check("affine", "--active-first", early=True, direct=True, reuse=True)
     check_zero_leaves()
     check("affine", "--active-first", direct=True)
     check("subtree", "--active-first", early=True, direct=True)

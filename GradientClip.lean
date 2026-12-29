@@ -426,7 +426,7 @@ def extrema (ps : List (Point n)) (a b : Factor n) : List ℚ :=
     let r := GradientProduct.range (along a p q) (along b p q)
     [r.lo,r.hi]
 
-private theorem segment_exact (a b : Factor n) (p q : Point n) :
+theorem segment_exact (a b : Factor n) (p q : Point n) :
     GradientWidth.Exact (Set.Icc (0:ℝ) 1)
       (fun t => val a (mix (real p) (real q) t) * val b (mix (real p) (real q) t))
       (GradientProduct.range (along a p q) (along b p q)) := by

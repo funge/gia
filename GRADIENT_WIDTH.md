@@ -2939,3 +2939,100 @@ formatting and exclude startup. Other checks ran concurrently, so
 compare only within each row. The smaller changes may be sensitive
 to system load. Checking every remaining job also costs time, so
 direct evaluation remains opt-in.
+
+## Shared bias extrema at feasible leaves
+
+For a complete activation pattern, let e be prediction minus target
+and let g and h be the first and second layers' exact masks. All bias
+gradients are constant multiples of the same affine residual.
+
+| Bias | Multiplier of e |
+| --- | --- |
+| Output | 1 |
+| Second layer, row l | hₗ vₗ |
+| First layer, row j | gⱼ ∑ₗ Uₗⱼ hₗ vₗ |
+
+If the leaf's residual ranges over [L, H], the range for multiplier c
+is [min(cL, cH), max(cL, cH)]. Taking both endpoints handles negative
+weights and exact cancellation. For example, one [fixture](tests/GradientSubtree.lean)
+has e = 1 − 4x on [−1, 1]. A single scan gives [−3, 5]. Multipliers
+−4, 2 and −1 give [−20, 12], [−6, 10] and [−5, 3] respectively.
+
+The range must come from this leaf. Consider e = 1 + |x| on [−2, 1].
+Visiting x < 0 first establishes [1, 3] for the output bias. On x > 0
+the output bias is already covered, but the first-layer unit for
+max(0, x) has just become active. Its bias gradient ranges over [1, 2]
+on the closure of this leaf. Together with zero on the other side,
+the tight result is [0, 2]. Scaling the global incumbent would widen
+it to [0, 3].
+
+### Proof and execution
+
+* [`biasScale_spec`](GradientSubtree.lean) proves the identities
+  in integer units. With S = 2¹⁰⁷⁴, the affine residual has scale S⁴.
+  The multipliers include the remaining powers of S needed to match
+  the ordinary search's S⁷ gradient scale.
+* [`extent_witness`](GradientSubtreeBounds.lean) supplies both residual
+  endpoints at listed vertices. `solve_scaled` proves agreement with
+  exact product search. Every segment value stays in the scaled interval,
+  and the constant segments at the two witnesses attain both endpoints.
+* After screening and optional direct zeros, `recordLeaf` counts the
+  remaining biases. When that count is positive it computes the residual
+  extent once and shares it across all those jobs. Remaining weight
+  products keep their ordinary search, including interior extrema.
+* `recordLeaf_best` proves equality of the updated table. `reuse_endpoints_eq`
+  and `reuse_eq` prove equality of rational extrema and binary64 results
+  on ordered boxes for any priority, selector, pruning mode and setting
+  of the two zero optimizations. Empty strict domains and overflow
+  retain the same unknown result. Stable boxes keep their direct path.
+
+### Running the comparison
+
+Use `--reuse-biases` after other subtree flags and before `--profile`.
+For divided boxes the last two fields count bias coordinates evaluated
+by scaling and residual scans. The search count excludes these biases.
+The number of scans can be smaller than the number of feasible leaves
+when all biases on a leaf have already been handled.
+
+```sh
+lake env lean --run experiments/activation_boundaries/Main.lean -- --subtree --active-first --reuse-biases --profile
+lake env lean --run experiments/activation_boundaries/Main.lean -- --affine --active-first --retire-inactive --zero-leaves --reuse-biases --profile
+python3 experiments/activation_boundaries/check.py
+python3 experiments/activation_boundaries/compare_pruning.py
+```
+
+### Results on 192 networks
+
+The [seeded comparison](experiments/activation_boundaries/compare_pruning.py)
+used active children first and descending neuron order. Every configuration
+matched the independent oracle on 4,149 optimal endpoint pairs and one
+empty strict domain. The comparison checks that each scaled bias replaces
+one ordinary search and that the traversal counters stay the same for
+each fixed schedule.
+
+| Pruning | Searches off | Searches on | Scaled biases | Residual scans | Fewer searches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Whole subtree | 25,036 | 17,727 | 7,309 | 1,078 | 29.2% |
+| Affine | 8,990 | 6,074 | 2,916 | 639 | 32.4% |
+| Whole subtree + direct zeros | 10,108 | 6,231 | 3,877 | 1,058 | 38.4% |
+| Affine + direct zeros | 6,842 | 4,589 | 2,253 | 565 | 32.9% |
+
+Enabling early retirement as well gave the same counts in the last
+two rows. With affine pruning and both zero optimizations, 187 networks
+needed fewer searches and five tied. Counting each residual scan as
+one additional pass gives 5,154 passes in place of 6,842. The costs
+of these passes differ, and this count excludes screening and scaling.
+
+In paired runs of the arm64 Lean interpreter, whole-subtree time fell
+from 15.48 s to 13.88 s (10.3%). With both zero optimizations it fell
+from 13.63 s to 12.63 s (7.4%). With affine pruning and both zero
+optimizations, times were 14.11 s and 14.16 s. Each time sums the
+per-network median of three timed runs after one warm-up, alternating
+which configuration ran first. Parsing and formatting are included,
+startup is excluded, and other checks ran concurrently. Compare only
+within a pair.
+
+Repeating the affine pair under lighter load gave 8.33 s and 8.06 s
+(3.3% less time). The search savings were reproducible but the timing
+benefit with affine pruning was small and sensitive to load. Reuse
+remains opt-in.

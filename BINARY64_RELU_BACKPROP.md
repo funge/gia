@@ -270,6 +270,10 @@ can supply a missing zero once a complete activation pattern is
 feasible. An exact coefficient test can initialize a coordinate at
 [0, 0] or extend its previous range to include zero without searching
 the region's segments.
+[Shared bias extrema](GRADIENT_WIDTH.md#shared-bias-extrema-at-feasible-leaves)
+let each feasible leaf scan the affine residual once, then multiply
+its exact endpoints by the signed coefficient of each remaining bias.
+This works even if earlier leaves already cover the output bias.
 
 ### Proved examples
 
