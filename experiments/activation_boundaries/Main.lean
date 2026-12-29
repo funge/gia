@@ -22,7 +22,7 @@ private def profiled {n h k : ℕ} (cs : List (Cell n h k)) :=
 experimental driver because clipping can generate many diagonals. -/
 private def run (mode : String) (profile : Bool) (line : String)
     (order : String := "") (selection : String := "") (early : Bool := false)
-    (zeros : Bool := false) : Option String := do
+    (zeros : Bool := false) (reuse : Bool := false) : Option String := do
   let adaptive := mode != ""
   let prune := mode == "--pruned"
   let choose := mode == "--adaptive-pruning"
@@ -55,20 +55,21 @@ private def run (mode : String) (profile : Bool) (line : String)
         if selection == "--witness-aware" then GradientSubtree.witnessAware
         else if selection == "--balanced" then GradientSubtree.balanced
         else GradientSubtree.descending
-      if !profile then ("",GradientSubtree.evaluate m X policy priority pick early zeros)
+      if !profile then ("",GradientSubtree.evaluate m X policy priority pick early zeros reuse)
       else
-        let p := GradientSubtree.plan (M := Id) m X policy priority pick early zeros
+        let p := GradientSubtree.plan (M := Id) m X policy priority pick early zeros reuse
         let tag := match p with
           | .stable _ => "stable"
           | .divided b =>
             let counts := s!"{b.leaves}:{b.splits}:{b.skipped}"
-            let jobs := if selective || early || zeros then counts ++ s!":{b.requested}:{b.solved}" else counts
+            let jobs := if selective || early || zeros || reuse then counts ++ s!":{b.requested}:{b.solved}" else counts
             let stats := if choose then jobs ++ s!":{b.work.eligible}:{b.work.tried}:{b.work.retired}"
               else jobs
             let leads := if order.isEmpty then stats else stats ++ s!":{b.activeLeads}"
             let cuts := if selection.isEmpty then leads else leads ++ s!":{b.reordered}"
             let retired := if early then cuts ++ s!":{b.zeroRetired}:{b.finished}" else cuts
-            if zeros then retired ++ s!":{b.directZeros}:{b.seedZeros}" else retired
+            let direct := if zeros then retired ++ s!":{b.directZeros}:{b.seedZeros}" else retired
+            if reuse then direct ++ s!":{b.scaledBiases}:{b.residualScans}" else direct
         (tag,finish (GradientSubtree.source X p))
     else if prune && !profile then ("",GradientPruning.evaluate m X)
     else if adaptive then
@@ -97,11 +98,13 @@ def main (args : List String) : IO Unit := do
   let rest := if early then rest.drop 1 else rest
   let zeros := subtree && rest.head? == some "--zero-leaves"
   let rest := if zeros then rest.drop 1 else rest
+  let reuse := subtree && rest.head? == some "--reuse-biases"
+  let rest := if reuse then rest.drop 1 else rest
   let profile := rest == ["--profile"]
   unless args.isEmpty || (known && (rest.isEmpty || profile)) do
-    throw (IO.userError "expected a mode, optional subtree flags [--active-first|--active-seed] [--balanced|--witness-aware] [--retire-inactive] [--zero-leaves], then optional --profile")
+    throw (IO.userError "expected a mode, optional subtree flags [--active-first|--active-seed] [--balanced|--witness-aware] [--retire-inactive] [--zero-leaves] [--reuse-biases], then optional --profile")
   let input ← IO.getStdin
   repeat
     let line ← input.getLine
     if line.isEmpty then break
-    IO.println ((run mode profile line order selection early zeros).getD (if profile then "invalid none" else "none"))
+    IO.println ((run mode profile line order selection early zeros reuse).getD (if profile then "invalid none" else "none"))

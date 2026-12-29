@@ -115,6 +115,8 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   let b := search m I .affine
   -- Exact cancellation also handles a zero residual with active units.
   let c := search m I .affine (zeros := true)
+  let r := search m I .affine (zeros := true) (reuse := true)
+  (r.scaledBiases,r.residualScans,r.directZeros,r.solved) == (0,0,12,0) &&
   (c.leaves,c.seedZeros,c.directZeros,c.solved) == (1,12,12,0) &&
   (b.leaves,b.skipped,b.solved) == (1,1,12) &&
   (evaluate m I .affine).any fun bs => bs.all fun v => v.lo == 0 && v.hi == 0
@@ -350,6 +352,49 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
     b.best.any fun t =>
       (List.finRange 3).map (fun l => (t.get (.output l)).hi / (scale : ℚ)^7) == [2,7/2,3]
 
+-- On [-1,1], both second-layer units stay active. The residual
+-- 2(2-x) - (4+2x) + 1 ranges from -3 to 5. Both layers include
+-- a negative multiplier. Only the five weights need product searches.
+#guard
+  let m : Model 1 1 2 :=
+    ⟨fun _ _ => scale,fun _ => 2*scale,
+     fun l _ => if l == 0 then -scale else 2*scale,
+     fun l => if l == 0 then 4*scale else 0,
+     fun l => if l == 0 then 2*scale else -scale,scale⟩
+  let I : Box Int 1 := fun _ => ⟨-scale,scale⟩
+  let b := search m I .whole (reuse := true)
+  let unit := (scale : ℚ)^7
+  (b.leaves,b.requested,b.scaledBiases,b.residualScans,b.solved) == (1,9,4,1,5) &&
+    b.best.any fun t =>
+      let bounds := fun q => ((t.get q).lo / unit,(t.get q).hi / unit)
+      bounds .bias == (-3,5) && bounds (.bias₁ 0) == (-20,12) &&
+        bounds (.bias₂ 0) == (-6,10) && bounds (.bias₂ 1) == (-5,3)
+
+-- e = 1 + |x| on [-2,1]. Visiting x < 0 first covers the output
+-- bias globally with [1,3]. On x > 0 the newly active first bias
+-- needs the local [1,2]. Reusing the incumbent would give [0,3].
+#guard
+  let m : Model 1 2 1 :=
+    ⟨fun j _ => if j == 0 then scale else -scale,fun _ => 0,
+     fun _ _ => scale,fun _ => scale,fun _ => scale,0⟩
+  let b := search m (fun _ => ⟨-2*scale,scale⟩) .affine activeFirst
+    (zeros := true) (reuse := true)
+  let unit := (scale : ℚ)^7
+  (b.leaves,b.residualScans,b.scaledBiases,b.directZeros,b.solved) == (2,2,4,4,5) &&
+    b.best.any fun t =>
+      let x := t.get (.bias₁ 0)
+      let y := t.get .bias
+      (x.lo,x.hi,y.lo,y.hi) == (0,2*unit,unit,3*unit)
+
+-- With zero hidden widths, the sole output bias has a constant residual.
+#guard
+  let m : Model 0 0 0 :=
+    ⟨fun _ _ => 0,fun _ => 0,fun _ _ => 0,fun _ => 0,fun _ => 0,-2*scale⟩
+  let b := search m (fun _ => ⟨0,0⟩) .whole (reuse := true)
+  (b.leaves,b.scaledBiases,b.residualScans,b.solved) == (1,1,1,0) &&
+    b.best.any fun t => (t.get .bias).lo == -2*(scale : ℚ)^7 &&
+      (t.get .bias).hi == -2*(scale : ℚ)^7
+
 -- On the active side x > 0 the second bias derivative is 1+x
 -- and the weight derivative is (1+x)(2+x). Both need a new zero
 -- from the inactive side. Only the output row already includes zero.
@@ -365,11 +410,17 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   -- missing endpoints. Reversing order seeds five zero coordinates.
   let c := search m I .affine activeFirst descending true true
   let d := search m I .affine inactiveFirst descending true true
-  (c.seedZeros,c.directZeros,c.zeroRetired,c.solved) == (0,3,1,6) &&
+  -- The second leaf has a covered output bias but two missing hidden
+  -- biases. Direct zeros eliminate the second residual scan entirely.
+  let e := search m I .affine activeFirst descending true false true
+  let f := search m I .affine activeFirst descending true true true
+  (e.residualScans,e.scaledBiases,e.solved) == (2,5,4) &&
+    (f.residualScans,f.scaledBiases,f.solved) == (1,3,3) &&
+    (c.seedZeros,c.directZeros,c.zeroRetired,c.solved) == (0,3,1,6) &&
     (d.seedZeros,d.directZeros,d.solved) == (5,5,7) &&
     (a.zeroRetired,a.requested,a.solved) == (1,11,9) &&
     (b.zeroRetired,b.requested,b.solved) == (0,12,12) &&
-    [a,b,c,d].all fun result => result.best.any fun t =>
+    [a,b,c,d,e,f].all fun result => result.best.any fun t =>
       let u := t.get (.weight₂ 0 0)
       let d := t.get (.bias₂ 0)
       (u.lo,u.hi,d.lo,d.hi) == (0,6*unit,0,2*unit)
@@ -406,7 +457,9 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   let I : Box Int 1 := fun _ => ⟨-scale,scale⟩
   let b := search m I .adaptive activeSeed witnessAware true
   let c := search m I .adaptive activeSeed witnessAware true true
-  (c.leaves,c.seedZeros,c.directZeros) == (0,0,0) && c.best.isNone &&
+  let d := search m I .adaptive activeSeed witnessAware true true true
+  (d.leaves,d.residualScans,d.scaledBiases) == (0,0,0) && d.best.isNone &&
+    (c.leaves,c.seedZeros,c.directZeros) == (0,0,0) && c.best.isNone &&
     (evaluate m I .adaptive activeSeed witnessAware true true).isNone &&
     (b.leaves,b.zeroRetired,b.finished) == (0,0,0) &&
     (evaluate m I .adaptive activeSeed witnessAware true).isNone

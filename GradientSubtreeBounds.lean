@@ -223,7 +223,7 @@ theorem sharedForward_sound {z : Vector QInterval h} (hx : Supported ps x)
   obtain ⟨hu,_,_,he⟩ := sharedData_sound hx h₁ h₂ hz
   exact ⟨hu,he.encloses hx⟩
 
-private theorem extent_witness (a : Factor n) (hne : ps ≠ []) :
+theorem extent_witness (a : Factor n) (hne : ps ≠ []) :
     (∃ p ∈ ps, GradientClip.eval a p = (extent a ps).lo) ∧
     (∃ p ∈ ps, GradientClip.eval a p = (extent a ps).hi) := by
   cases ps with
