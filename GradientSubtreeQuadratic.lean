@@ -283,11 +283,11 @@ private theorem products_sound (hx : Supported ps x) (hs : x ∈ region I (plane
       simp [const_val]
     have h := mul_encloses hg (productBound_sound hx (pure_tracks (axis i)) he)
     rw [mul_comm (val (axis i) x),← mul_assoc,← eg] at h
-    simpa only [products,get,objective,GradientBoundary.forms,blocks,gate,δ,G,e,w,d,u,out,z] using h
+    simpa only [products,get,objective,GradientBoundary.forms,blocks,blockTable,gate,δ,G,e,w,d,u,out,z] using h
   | .weight₂ l j =>
     have h := mul_encloses (hd l) (productBound_sound hx (ha j) he)
     rw [mul_comm (val (gate (s.1 j) (first m j)).2 x),← mul_assoc,← eq] at h
-    simpa only [products,get,objective,GradientBoundary.forms,blocks,gate,δ,e,d,u,out,z] using h
+    simpa only [products,get,objective,GradientBoundary.forms,blocks,blockTable,gate,δ,e,d,u,out,z] using h
   | .output l =>
     have h := productBound_sound hx (hb l) he
     rw [mul_comm] at h

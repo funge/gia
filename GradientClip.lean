@@ -437,6 +437,20 @@ private theorem segment_exact (a b : Factor n) (p q : Point n) :
   rw [← eq]
   exact GradientProduct.exact_range _ _
 
+/-- If a product vanishes everywhere, both extrema of every tested
+segment are zero, including segments between coincident points. -/
+theorem extrema_zero {a b : Factor n} (h : ∀ x, val a x * val b x = 0)
+    {z : ℚ} (hz : z ∈ extrema ps a b) : z = 0 := by
+  obtain ⟨p,_,h₁⟩ := List.mem_flatMap.mp hz
+  obtain ⟨q,_,h₂⟩ := List.mem_flatMap.mp h₁
+  have e := segment_exact a b p q
+  obtain ⟨_,_,hl⟩ := e.lower
+  obtain ⟨_,_,hu⟩ := e.upper
+  rcases List.mem_cons.mp h₂ with rfl | h₂
+  · exact Rat.cast_injective (hl.symm.trans ((h _).trans Rat.cast_zero.symm))
+  cases List.mem_singleton.mp h₂
+  exact Rat.cast_injective (hu.symm.trans ((h _).trans Rat.cast_zero.symm))
+
 theorem extrema_cover (hx : x ∈ region I fs) (a b : Factor n) :
     ∃ l ∈ extrema (points I fs) a b, ∃ u ∈ extrema (points I fs) a b,
       (l:ℝ) ≤ val a x * val b x ∧ val a x * val b x ≤ u := by

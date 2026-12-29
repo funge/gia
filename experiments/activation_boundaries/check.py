@@ -203,7 +203,7 @@ def symmetric():
     return request(data), "22 " + ",".join(pairs + [f"{one}:{one}"])
 
 
-def check(mode, order=None, *, selection=None, early=False):
+def check(mode, order=None, *, selection=None, early=False, direct=False):
     adaptive = mode != "exhaustive"
     prune = mode == "pruned"
     choose = mode == "adaptive-pruning"
@@ -227,6 +227,8 @@ def check(mode, order=None, *, selection=None, early=False):
     flags = ([order] if order else []) + ([selection] if selection else [])
     if early:
         flags.append("--retire-inactive")
+    if direct:
+        flags.append("--zero-leaves")
     args = ("--" + mode, *flags, "--profile") if adaptive else ()
     # Keep each independent Lean process small.
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -234,7 +236,7 @@ def check(mode, order=None, *, selection=None, early=False):
         rows = [row for batch in pool.map(lambda bs: run(bs, args), batches) for row in batch]
     pairs = unknowns = stable = regions = 0
     leaves = splits = pruned = zeros = finished = 0
-    capacity = requested = executed = 0
+    capacity = requested = executed = direct_zeros = seed_zeros = 0
     eligible = tried = retired = active_leads = reordered = 0
     jobs = skipped = possible = tested = solved = 0
     for line, (name, answer), got in zip(requests, answers, rows, strict=True):
@@ -242,6 +244,13 @@ def check(mode, order=None, *, selection=None, early=False):
             tag, output = got.split()
             if tag not in ("invalid", "stable"):
                 visited, expanded, removed, *work = map(int, tag.split(":"))
+                hits = initial = 0
+                if direct:
+                    initial = work.pop()
+                    hits = work.pop()
+                    assert 0 <= initial <= hits
+                    direct_zeros += hits
+                    seed_zeros += initial
                 done = 0
                 if early:
                     done = work.pop()
@@ -259,7 +268,7 @@ def check(mode, order=None, *, selection=None, early=False):
                     if order == "--active-first":
                         assert leads == expanded
                     active_leads += leads
-                if selective or early:
+                if selective or early or direct:
                     if choose:
                         work, decisions = work[:2], work[2:]
                         candidates, attempts, wins = decisions
@@ -278,9 +287,11 @@ def check(mode, order=None, *, selection=None, early=False):
                     incoming, ran = work
                     n, h, k = map(int, line.split()[:3])
                     size = h*(n+1) + k*(h+2) + 1
-                    assert (size if visited else 0) <= ran <= incoming <= size*visited
+                    assert 0 <= initial <= size
+                    assert (size if visited else 0) <= ran + hits <= incoming <= size*visited
+                    assert ran >= (size - initial if visited else 0)
                     if not selective:
-                        assert ran == incoming
+                        assert ran + hits == incoming
                     capacity += size*visited
                     requested += incoming
                     executed += ran
@@ -304,7 +315,7 @@ def check(mode, order=None, *, selection=None, early=False):
                 if not removed and not done:
                     assert visited == count
                 stats = visited, expanded, removed
-                if early:
+                if early or direct:
                     if name == "no_seed":
                         assert visited > 0 and done == 0
                 elif selection:
@@ -375,9 +386,12 @@ def check(mode, order=None, *, selection=None, early=False):
         if early:
             assert zeros > 0
             print(f"Retired {zeros} inactive coordinates, finished {finished} children early")
-        if selective or early:
+        if selective or early or direct:
             print(f"Of {capacity} coordinates in visited regions, {requested} reached leaves "
                   f"and {executed} required exact search")
+        if direct:
+            assert 0 < seed_zeros < direct_zeros
+            print(f"Supplied {direct_zeros} zeros directly, including {seed_zeros} at first leaves")
         if order:
             print(f"Active side first on {active_leads}/{splits} expanded splits")
         if selection:
@@ -437,6 +451,18 @@ def check_retirement():
     print("PASS inactive zeros in both layers, including a child with no jobs left")
 
 
+def check_zero_leaves():
+    """Direct evaluation at the first leaf, and a later missing zero."""
+    data = [dict(subtree_cases())["shared_error"],
+            net([(-1, 1)], [(1,)], [2], [(1,)], [-2], [1], 1, 0)]
+    flags = ("--affine", "--active-first", "--retire-inactive", "--zero-leaves", "--profile")
+    rows = run([request(m) for m in data], flags)
+    profiles = ["3:2:0:26:0:2:10:0:12:12", "2:1:0:11:6:1:1:0:3:0"]
+    for m, row, tag in zip(data, rows, profiles, strict=True):
+        assert row == f"{tag} {expected(m)[1]}", row
+    print("PASS exact cancellation at the first leaf and new zero endpoints later")
+
+
 def check_plain():
     """Exercise the proved evaluator without the driver's work counters."""
     data = dict(fixtures())
@@ -455,6 +481,9 @@ def check_plain():
     schedules.extend([("--selective", "--retire-inactive"),
                       ("--quadratic", "--active-seed", "--balanced", "--retire-inactive"),
                       ("--adaptive-pruning", "--active-first", "--witness-aware", "--retire-inactive")])
+    schedules.extend([("--subtree", "--zero-leaves"),
+                      ("--adaptive-pruning", "--active-seed", "--witness-aware",
+                       "--retire-inactive", "--zero-leaves")])
     for args in [(mode,) for mode in modes] + schedules:
         rows = run([request(data[name]) for name in names], args)
         for name, row in zip(names, rows, strict=True):
@@ -463,6 +492,9 @@ def check_plain():
 
 
 if __name__ == "__main__":
+    check_zero_leaves()
+    check("affine", "--active-first", direct=True)
+    check("subtree", "--active-first", early=True, direct=True)
     check_retirement()
     check("affine", "--active-first", early=True)
     check("subtree", "--active-first", early=True)

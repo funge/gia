@@ -31,20 +31,26 @@ def activate (X : Box Int n) (a : Factor n) : Option (Bool × Factor n) :=
   else if atCorner X a (fun i => decide (0 < a.change[i])) < 0 then some (false,constant 0)
   else none
 
-/-- Assemble the six blocks from fixed masks and activation forms. -/
-def blocks (m : Model n h k) (a : Fin h → Bool × Factor n) (b : Fin k → Bool × Factor n) :
-    Coord n h k → Factor n × Factor n :=
+/-- Store the common residual and both delta vectors outside the
+coordinate lookup. A leaf can reuse them for testing and solving. -/
+@[inline]
+def blockTable (m : Model n h k) (a : Fin h → Bool × Factor n) (b : Fin k → Bool × Factor n) :
+    Lookup (Coord n h k) (Factor n × Factor n) :=
   let e := linear m.v (m.offset*scale^3) fun l => (b l).2
   let d := Vector.ofFn fun l => if (b l).1 then times (m.v l) e else constant 0
   let g := Vector.ofFn fun j => if (a j).1 then
     linear (fun l => m.U l j) 0 (fun l => d[l]) else constant 0
-  fun
+  ⟨fun
     | .weight₁ j i => (g[j],axis i)
     | .bias₁ j => (g[j],constant scale)
     | .weight₂ l j => (d[l],(a j).2)
     | .bias₂ l => (d[l],constant (scale^2))
     | .output l => (e,(b l).2)
-    | .bias => (e,constant (scale^3))
+    | .bias => (e,constant (scale^3))⟩
+
+def blocks (m : Model n h k) (a : Fin h → Bool × Factor n) (b : Fin k → Bool × Factor n) :
+    Coord n h k → Factor n × Factor n :=
+  (blockTable m a b).get
 
 /-- All six products have scale S⁷. Recheck strict signs over the full
 box before using any of the resulting affine identities. -/
