@@ -253,6 +253,11 @@ allows the search to visit the active side first, either throughout
 the traversal or until it finds its first feasible region. Lean proves
 that every sibling order yields identical exact endpoints and binary64
 results on ordered boxes.
+[Certified boundary selection](GRADIENT_WIDTH.md#certified-boundary-selection)
+also lets each child choose which remaining neuron to process next
+within its layer. The optional balanced rule maximizes an exact
+rational score on the current clipped region. All selectors preserve
+the same tight binary64 table.
 
 ### Proved examples
 

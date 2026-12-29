@@ -1882,9 +1882,10 @@ regions depth first. The search can discard a crossing in **either**
 hidden layer before intersecting any segments with its plane. This
 saves both the geometry and the gradient computations below that node.
 
-Visit neurons in descending index order. The default takes the negative
-side first. [Branch ordering](#certified-branch-ordering) can change
-which child supplies the first witnesses.
+By default the search visits neurons in descending index order and
+takes the negative side first. [Boundary selection](#certified-boundary-selection)
+chooses the next neuron within the layer. [Branch ordering](#certified-branch-ordering)
+chooses which child supplies the first witnesses.
 One-sided steps reuse the geometry. A zero-only preactivation has no
 strict child. At each completed, nonempty region, solve the affine
 products using the segment pruning above. Store the hull of these exact
@@ -2458,7 +2459,7 @@ subtree pruning mode, Lean proves the following results.
   overflow and the encoding of zero. The strict-domain derivative and
   optimality guarantees in `binary64_subtree` apply to either order.
 
-This leaves the layer sequence and descending neuron order fixed.
+Changing the sibling order alone leaves the neuron order fixed.
 Stable boxes still use the direct sweep. The proof concerns the
 result of the search and gives no speed guarantee.
 
@@ -2537,3 +2538,100 @@ active-first and 10.94 s for adaptive pruning with active-first.
 Affine with active-first beat its inactive-first counterpart on 114
 networks and adaptive pruning with active-first on 121. Absolute times
 vary between runs, so compare configurations within the same run.
+
+## Certified boundary selection
+
+Consider the first-layer thresholds −2, 0, 2 and 3 on [−4, 4].
+In the [regression example](tests/GradientSubtree.lean) the sole neuron
+in the second hidden layer has constant activation 1, its readout weight is zero
+and the error is 1. All five strict regions have identical gradients.
+With inactive children first, descending order cuts at 3, 2, 0 and
+−2 before reaching the first leaf. Cutting at zero first and then
+at −2 produces witnesses early enough to prune the whole positive
+half. With active children first, the short path above 3 already
+gives descending order a good first leaf.
+
+| First side | Leaves with descending order | Leaves with balanced selection |
+| --- | ---: | ---: |
+| Inactive | 5 | 2 |
+| Active | 1 | 3 |
+
+### What Lean certifies
+
+A [`Selector`](GradientSubtree.lean) returns an index into the
+remaining planes of the current layer. Each child can choose again
+using its own clipped points, live coordinates and the latest witnesses.
+The search removes exactly one index at each step. It restores the
+chosen sign at that index when assembling the mask. The first mask
+must be complete before the second layer's affine planes are known.
+
+Clipping in a different order can change the list of points and hence
+the segments tested for extrema. `insert_region` proves that restoring
+the sign recovers the same strict region. The search carries the actual
+clipping history through the proof. [`candidate_limit`](GradientBoundary.lean)
+uses equality of strict regions to show that each retained extremum
+is a limit of true gradient values. Coverage still follows by routing
+each strict input through its own signs or applying a certified pruning
+bound. No sign is assigned to a zero preactivation.
+
+On ordered boxes, `selector_endpoints_eq` proves that any two selectors
+give identical rational endpoints for each coordinate, even on an empty
+strict domain or before an overflow. `selector_eq` proves equality of
+the optional binary64 tables. These statements apply in all five pruning
+modes and with any sibling priority. Stable boxes retain the direct sweep.
+
+### Balanced selection
+
+The optional `--balanced` rule scores each remaining preactivation
+using its exact rational extent [L, U] over the current clipped points.
+
+* An identically zero plane scores 3. It has no strict child.
+* Any other one-sided plane scores 2. It fixes a sign without splitting.
+* A crossing scores `min(−L, U) / max(−L, U)`. Equal margins score 1.
+  This measures balance in preactivation units, independently of the
+  scale of the plane. It gives no guarantee about child volumes or cost.
+
+`balanced_max` proves that the selected score is maximal. Ties favor
+the highest remaining index. The default continues to take that index
+without scoring. Use the flag after any sibling preference and before
+`--profile`. For divided boxes it appends the number of expanded
+two-sided splits that chose a different index from the default at
+that node. Forced signs and pruned splits do not contribute.
+
+```sh
+lake env lean --run experiments/activation_boundaries/Main.lean -- --affine --active-first --balanced --profile
+python3 experiments/activation_boundaries/check.py
+python3 experiments/activation_boundaries/compare_pruning.py
+```
+
+### Work with affine pruning and active children first
+
+The 90-request suite matched all 1,258 reference pairs and seven
+expected unknowns with balanced selection. It changed 23 of the 188
+expanded splits. The two seeded families below include the 48 seeded
+networks from that suite and 96 additional networks. Both selectors
+matched all 2,616 pairs from the independent edge oracle.
+
+| Work on 144 networks | Descending | Balanced |
+| --- | ---: | ---: |
+| Visited regions | 771 | 768 |
+| Expanded splits | 664 | 659 |
+| Pruned subtrees | 13 | 15 |
+| Coordinates arriving at leaves | 9,396 | 9,494 |
+| Exact searches on 48 networks | 1,126 | 1,104 |
+| Exact searches on 96 networks | 4,158 | 4,094 |
+| Total exact searches | 5,284 | 5,198 |
+
+Balanced selection changed 122 of its 659 expanded splits. It reduced
+exact searches on 21 networks, tied on 110 and increased them on 13.
+Fewer leaves can still mean more coordinates arriving at those leaves
+because each path can retire a different set of coordinates.
+
+Scoring the remaining planes also takes time. In a paired arm64 Lean
+interpreter run the sum of per-network median times was 13.13 s with
+descending order and 13.30 s with balanced selection. Balanced was
+faster on 48 of the 144 networks. Each configuration ran once to warm
+up and three times for measurement, alternating which ran first. Times
+include parsing and formatting and exclude startup. Other checks ran
+concurrently, so the small aggregate difference is illustrative.
+There is no clear overall speedup to justify changing the default.
