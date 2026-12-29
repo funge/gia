@@ -113,6 +113,9 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
      fun l => if l == 0 then scale else if l == 1 then -scale else 0,0⟩
   let I : Box Int 1 := fun _ => ⟨-2*scale,2*scale⟩
   let b := search m I .affine
+  -- Exact cancellation also handles a zero residual with active units.
+  let c := search m I .affine (zeros := true)
+  (c.leaves,c.seedZeros,c.directZeros,c.solved) == (1,12,12,0) &&
   (b.leaves,b.skipped,b.solved) == (1,1,12) &&
   (evaluate m I .affine).any fun bs => bs.all fun v => v.lo == 0 && v.hi == 0
 
@@ -136,6 +139,17 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   let e := pureForm (n := 2) ⟨-1,#v[1,1]⟩
   let r := productBound ps a e
   r.lo == -1/4 && r.hi == 0
+
+-- Zero products at both endpoints need not vanish in the interior.
+-- Check every slope, and retain a nonzero constant even at width zero.
+#guard
+  let a : GradientWitness.Factor 2 := ⟨0,#v[0,1]⟩
+  let b : GradientWitness.Factor 2 := ⟨1,#v[0,-1]⟩
+  let z : GradientWitness.Factor 2 := ⟨0,#v[0,0]⟩
+  let cell : GradientBoundary.Cell 2 0 0 := ⟨[![0,0],![0,1]],fun _ => (a,b)⟩
+  !zeroProduct (a,b) && (solve cell .bias).hi == 1/4 &&
+    zeroProduct (z,b) && zeroProduct (a,z) &&
+    !zeroProduct (n := 0) (GradientRational.constant 1,GradientRational.constant (-1))
 
 -- The error 1-x+y gives a strip of positive width for 0 ≤ y ≤ 1/8.
 -- The x derivative product peaks at (9/16,1/8) even while the last
@@ -347,9 +361,15 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   let a := search m I .affine activeFirst descending true
   let b := search m I .affine inactiveFirst descending true
   let unit := (scale : ℚ)^7
-  (a.zeroRetired,a.requested,a.solved) == (1,11,9) &&
+  -- The three remaining zeros at the second leaf include the two
+  -- missing endpoints. Reversing order seeds five zero coordinates.
+  let c := search m I .affine activeFirst descending true true
+  let d := search m I .affine inactiveFirst descending true true
+  (c.seedZeros,c.directZeros,c.zeroRetired,c.solved) == (0,3,1,6) &&
+    (d.seedZeros,d.directZeros,d.solved) == (5,5,7) &&
+    (a.zeroRetired,a.requested,a.solved) == (1,11,9) &&
     (b.zeroRetired,b.requested,b.solved) == (0,12,12) &&
-    a.best.any fun t =>
+    [a,b,c,d].all fun result => result.best.any fun t =>
       let u := t.get (.weight₂ 0 0)
       let d := t.get (.bias₂ 0)
       (u.lo,u.hi,d.lo,d.hi) == (0,6*unit,0,2*unit)
@@ -385,7 +405,10 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
      fun _ => 0,fun _ => 0,scale⟩
   let I : Box Int 1 := fun _ => ⟨-scale,scale⟩
   let b := search m I .adaptive activeSeed witnessAware true
-  (b.leaves,b.zeroRetired,b.finished) == (0,0,0) &&
+  let c := search m I .adaptive activeSeed witnessAware true true
+  (c.leaves,c.seedZeros,c.directZeros) == (0,0,0) && c.best.isNone &&
+    (evaluate m I .adaptive activeSeed witnessAware true true).isNone &&
+    (b.leaves,b.zeroRetired,b.finished) == (0,0,0) &&
     (evaluate m I .adaptive activeSeed witnessAware true).isNone
 
 theorem first_leaf {n h k : ℕ} (m : Model n h k) (ps : List (GradientClip.Point n)) :

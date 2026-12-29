@@ -2771,8 +2771,8 @@ closed ranges.
 | Readout weight | [0, 2] | Retire | [0, 2] |
 
 The first two coordinates still need evidence from the inactive side.
-The third already includes zero at its lower endpoint. The test never
-inserts zero into the table. A partial region can still fail to have
+The third already includes zero at its lower endpoint. Early retirement
+never inserts zero into the table. A partial region can still fail to have
 any strict completion, for example if a later preactivation is pinned
 at zero.
 
@@ -2849,3 +2849,93 @@ alternating which ran first. Times include parsing and formatting and
 exclude startup. Other checks ran concurrently. Compare times within
 each pair. The benefit depends on the pruning mode, so early retirement
 remains opt-in.
+
+## Certified zero gradients at feasible leaves
+
+Once a complete activation pattern has a strict realization, a zero
+gradient on that region is evidence we can use. With `--zero-leaves`,
+the first feasible leaf initializes each such coordinate directly to
+[0, 0]. Later leaves take the hull of [0, 0] and the existing range.
+In the [example above](#early-retirement-of-inactive-gradient-coordinates),
+the inactive leaf supplies the missing lower endpoints for both the
+second weight and the second bias. Early retirement alone must keep
+both coordinates live until feasibility is known.
+
+### Which zeros qualify
+
+Each gradient coordinate on the leaf is a product of two affine forms
+with a common positive scale. After screening, `zeroProduct` checks
+whether either factor has zero constant term and zero coefficients in
+every input direction. The test uses exact integers. It catches inactive
+units in either layer and algebraic cancellations such as an identically
+zero residual. A form that vanishes only on a lower-dimensional box
+can still require a search. Even zero products at every vertex would
+be insufficient in general. For example, x(1 − x) on [0, 1] reaches
+1/4 in the interior.
+
+* [`inactive_zeroProduct`](GradientSubtree.lean) proves the test detects
+  all the coordinates forced to zero by an inactive unit.
+* [`extrema_zero`](GradientClip.lean) and `solve_zero` show that the
+  ordinary exact search on a nonempty leaf would return [0, 0].
+  `recordLeaf_best` proves equality of the entire updated table.
+* `zero_endpoints_eq` and `zero_leaves_eq` prove agreement before and
+  after binary64 rounding on ordered boxes, for every pruning mode,
+  priority, selector and setting of early retirement. The stable-box
+  path is unchanged. Empty strict domains and overflow still return
+  unknown. No derivative is assigned at a ReLU kink.
+
+### Measuring the work
+
+Append `--zero-leaves` after the other subtree options and before
+`--profile`. For divided boxes the last two counters count direct zero
+evaluations and the subset used to initialize the first table. The
+search count excludes direct evaluations. With either optional zero
+optimization, `--subtree` reports incoming jobs and searches after its
+three basic counters.
+
+```sh
+lake env lean --run experiments/activation_boundaries/Main.lean -- --affine --active-first --zero-leaves --profile
+lake env lean --run experiments/activation_boundaries/Main.lean -- --subtree --active-first --retire-inactive --zero-leaves --profile
+python3 experiments/activation_boundaries/check.py
+python3 experiments/activation_boundaries/compare_pruning.py
+```
+
+The [192 seeded networks](experiments/activation_boundaries/compare_pruning.py)
+used descending neuron order and active children first. All configurations
+matched the independent oracle on 4,149 endpoint pairs and one empty
+strict domain. Each direct evaluation replaced one exact coordinate
+search with the same leaf visits and splits for these schedules.
+
+| Pruning | Searches without direct zeros | First-leaf zeros | Later zeros | Searches with direct zeros | Reduction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Whole subtree | 25,036 | 1,605 | 13,323 | 10,108 | 59.6% |
+| Whole subtree + early retirement | 14,519 | 1,605 | 2,806 | 10,108 | 30.4% |
+| Affine | 8,990 | 1,605 | 543 | 6,842 | 23.9% |
+| Affine + early retirement | 8,990 | 1,605 | 543 | 6,842 | 23.9% |
+
+Early retirement can still reduce the number of jobs sent to a leaf.
+For example, it cut the whole-subtree total from 25,036 to 14,519.
+With direct evaluation enabled the removed jobs would all have been
+handled as zeros on this corpus.
+
+### Timing the shortcut
+
+Both paths now share the residual and both layers' backpropagated
+affine forms across jobs at a leaf. Without this sharing, testing the
+factors and then searching the remaining products repeated much of
+the network evaluation. The timings below isolate the effect of
+`--zero-leaves` with sharing in place on both sides.
+
+| Pruning | Off | On | Less time | Faster networks out of 192 |
+| --- | ---: | ---: | ---: | ---: |
+| Whole subtree | 8.36 s | 7.00 s | 16.4% | 176 |
+| Whole subtree + early retirement | 10.02 s | 9.67 s | 3.5% | 120 |
+| Affine | 10.85 s | 10.57 s | 2.6% | 120 |
+
+Each entry sums per-network medians from the arm64 Lean interpreter.
+Each configuration ran once to warm up and three more times for timing,
+alternating which ran first. The measurements include parsing and
+formatting and exclude startup. Other checks ran concurrently, so
+compare only within each row. The smaller changes may be sensitive
+to system load. Checking every remaining job also costs time, so
+direct evaluation remains opt-in.

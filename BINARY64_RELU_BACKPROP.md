@@ -265,6 +265,11 @@ to zero inside the ranges already established by earlier leaves.
 uses that same test after entering an inactive child. It skips covered
 coordinates before the next enclosure or exact search. If no work
 remains, it finishes the child immediately.
+[Direct zero evaluation](GRADIENT_WIDTH.md#certified-zero-gradients-at-feasible-leaves)
+can supply a missing zero once a complete activation pattern is
+feasible. An exact coefficient test can initialize a coordinate at
+[0, 0] or extend its previous range to include zero without searching
+the region's segments.
 
 ### Proved examples
 

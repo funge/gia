@@ -12,6 +12,8 @@ CUTS = (BASE, BASE + " --balanced", BASE + " --witness-aware")
 WHOLE = "--subtree --active-first"
 EARLY = " --retire-inactive"
 RETIRE = (WHOLE, WHOLE + EARLY, BASE + EARLY)
+ZERO = " --zero-leaves"
+LEAVES = tuple(mode + ZERO for mode in (BASE, *RETIRE))
 
 
 def additional_networks():
@@ -51,7 +53,7 @@ def compare(networks):
         return [row.split() for row in rows]
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        futures = {mode: pool.submit(profile, mode) for mode in MODES + ORDERS + CUTS + RETIRE}
+        futures = {mode: pool.submit(profile, mode) for mode in MODES + ORDERS + CUTS + RETIRE + LEAVES}
         answers = [expected(data)[1] for data in networks]
         rows = {mode: future.result() for mode, future in futures.items()}
 
@@ -68,7 +70,17 @@ def compare(networks):
                     jobs = fields[0]*size
                     fields[3:3] = [jobs, jobs]
                     results[i][0] = ":".join(map(str, fields))
-                if mode.endswith(EARLY):
+                if mode in LEAVES:
+                    seed = fields.pop()
+                    direct = fields.pop()
+                    assert 0 <= seed <= direct and fields[4] + direct <= fields[3]
+                    # These fixed schedules ignore profiling counters. Every
+                    # direct evaluation replaces exactly one ordinary solve.
+                    base = mode.removesuffix(ZERO)
+                    original = list(map(int, rows[base][i][0].split(":")))
+                    assert fields[:4] == original[:4] and fields[5:] == original[5:]
+                    assert fields[4] + direct == original[4]
+                if EARLY in mode:
                     finished = fields.pop()
                     retired = fields.pop()
                     assert 0 <= finished <= retired
@@ -76,7 +88,7 @@ def compare(networks):
                     assert 0 <= fields[4] <= fields[3]
                 if mode in CUTS[1:]:
                     assert 0 <= fields.pop() <= fields[1]
-                if mode in ORDERS or mode in CUTS or mode in RETIRE:
+                if mode in ORDERS or mode in CUTS or mode in RETIRE or mode in LEAVES:
                     leads = fields.pop()
                     assert 0 <= leads <= fields[1]
                     if "--active-first" in mode:
@@ -99,6 +111,7 @@ def compare(networks):
 
     comparisons = [("--adaptive-pruning", o) for o in ORDERS] + [(BASE, cut) for cut in CUTS[1:]]
     comparisons.extend((mode, mode + EARLY) for mode in (WHOLE, BASE))
+    comparisons.extend((mode.removesuffix(ZERO), mode) for mode in LEAVES)
     for base, order in comparisons:
         delta = [solves(b) - solves(a) for a, b in
                  zip(rows[base], rows[order], strict=True)]
