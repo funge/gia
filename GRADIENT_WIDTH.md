@@ -2635,3 +2635,116 @@ up and three times for measurement, alternating which ran first. Times
 include parsing and formatting and exclude startup. Other checks ran
 concurrently, so the small aggregate difference is illustrative.
 There is no clear overall speedup to justify changing the default.
+
+## Witness-aware boundary selection
+
+The first complete strict region gives the search a table of rational
+gradient ranges. As later regions extend those ranges, the table can
+change which boundary is worth trying next. The optional
+`--witness-aware` rule asks how many live coordinates would be forced
+to zero on a neuron's inactive side **and** already have zero between
+their witnessed endpoints. This costs a few interval comparisons per
+unit and requires no trial clipping or evaluation of either child.
+
+### An example where the witnesses change the next cut
+
+Take the box [−3, 3], a first activation x + 4, and second preactivations
+−x − 1, x + 1/2 and x. Set all readout weights to zero and the residual
+to 1. Only the three output weight derivatives vary. They equal the
+three second-layer activations.
+
+1. With active children first, the default first cut at zero gives a
+   leaf on x > 0. Its closed derivative ranges are [0, 0], [1/2, 7/2]
+   and [0, 3].
+2. The remaining cuts are at −1 and −1/2. The first row's output
+   derivative already has zero in its range. The second row's range
+   still excludes zero. The witness-aware rule therefore chooses −1.
+3. Visiting x < −1 supplies the missing zero for the second row and
+   the upper endpoint 2 for the first. The ordinary affine screen
+   can now skip the split at −1/2 and both children.
+
+This [regression](tests/GradientSubtree.lean) visits two regions
+instead of four. Both orders run 14 exact coordinate searches. With
+`--active-seed` the same second cut visits the other side first and
+all four regions are needed by this traversal.
+
+### What Lean certifies
+
+The [selector](GradientSubtree.lean) receives the original neuron
+identity of every remaining plane. This keeps duplicate planes with
+different parameter rows distinct. For a custom Lean `Selector`, the
+new argument follows the remaining size parameter and precedes the
+planes. The search removes the same index from both functions.
+
+| Inactive unit | Gradient coordinates forced to zero |
+| --- | --- |
+| First layer, row j | First weight row j, first bias j, second weight column j |
+| Second layer, row l | Second weight row l, second bias l, output weight l |
+
+* `inactive_zero` proves these identities for the fixed-pattern gradient
+  products. `gated_nodup` ensures each row's list counts a coordinate
+  at most once.
+* `mem_witnessedZeros` characterizes the counted coordinates exactly
+  within this list. For any completion with that unit inactive, the
+  coordinate must be live and the current table must contain its value.
+  Containment includes equality at either endpoint. Zero can lie between
+  two witnessed values even if no earlier leaf attained zero.
+* `witnessAware_max` proves that once a table exists the chosen unit
+  maximizes that count. Before the first table and on ties the search
+  uses descending order.
+
+The count uses the incoming live mask. It can favor a one-sided plane
+and gives no guarantee that an inactive child is feasible. Only the
+existing certified screens can discard work. The selector agreement
+theorems still preserve every rational endpoint and the optional
+binary64 table, including overflow and empty strict domains.
+
+Choose either `--witness-aware` or `--balanced` after the optional
+sibling order. Both use the same final profile field for expanded
+splits that changed the descending choice. The default stays descending.
+
+```sh
+lake env lean --run experiments/activation_boundaries/Main.lean -- --affine --active-first --witness-aware --profile
+python3 experiments/activation_boundaries/check.py
+python3 experiments/activation_boundaries/compare_pruning.py
+```
+
+### Comparison with descending and balanced selection
+
+The [comparison](experiments/activation_boundaries/compare_pruning.py)
+holds affine pruning and active-first traversal fixed. It adds 48
+one-dimensional networks with three to five neurons per hidden layer
+to the previous 144 two-dimensional networks. Wider layers give the
+selector more choices after the first witnesses arrive.
+
+| Work | Descending | Balanced | Witness-aware |
+| --- | ---: | ---: | ---: |
+| Regions visited | 1,074 | 1,071 | 1,066 |
+| Expanded splits | 933 | 926 | 929 |
+| Subtrees pruned | 20 | 22 | 24 |
+| Coordinates reaching leaves | 15,520 | 15,692 | 15,437 |
+| Exact searches on the original 144 | 5,284 | 5,198 | 5,284 |
+| Exact searches on the wider 48 | 3,706 | 3,771 | 3,686 |
+| Total exact searches | 8,990 | 8,969 | 8,970 |
+
+Against descending order the witness-aware rule tied on exact searches
+on all 144 original networks, despite visiting four fewer regions.
+On the wider family it improved two networks and regressed on one.
+For example, network 23 (zero-based) dropped from 99 searches to 82,
+while network 37 went from 60 to 61. The score certifies a local
+property of a possible inactive branch. It cannot predict which
+additional witnesses will be found in the other child.
+
+All three selectors matched the independent oracle on 4,149 optimal
+pairs and one expected unknown. Wider network 13 has a first-layer
+preactivation that is identically zero, leaving the strict domain empty.
+The separate 90-request suite matched 1,258 optimal pairs and seven
+expected unknowns with witness-aware selection.
+
+In a paired arm64 Lean interpreter run across the 192 networks, the
+sums of per-case median times were 21.61 s for descending order and
+21.57 s for witness-aware selection. Witness-aware selection was
+faster on 85 networks. Each configuration ran once to warm up and
+three times for measurement, alternating which ran first. Times include
+parsing and formatting and exclude startup. Other checks ran concurrently.
+The small difference gives no clear evidence of a general speedup.

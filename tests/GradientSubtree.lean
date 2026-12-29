@@ -287,7 +287,7 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
     ⟨fun _ _ => scale,![scale,-scale],fun _ _ => 0,fun _ => 0,fun _ => 0,scale⟩
   let choose := fun l u =>
     let ps := GradientClip.points (n := 1) (fun _ => ⟨l*scale,u*scale⟩) []
-    balanced 1 (GradientBoundary.first m) ps full ({} : State 1 2 0)
+    balanced 1 Sum.inl (GradientBoundary.first m) ps full ({} : State 1 2 0)
   choose (-4) 2 == 0 && choose (-2) 4 == 1 && choose (-4) 4 == 1
 
 -- A pinned plane rules out every strict completion before either
@@ -299,6 +299,42 @@ def stats {h k : ℕ} (m : Model 1 h k) (right : Int) :=
   let I : Box Int 1 := fun _ => ⟨-scale,scale⟩
   let b := search m I .whole inactiveFirst balanced
   (search m I).splits == 1 && b.splits == 0 && b.best.isNone
+
+-- With identical planes the original neuron identity still matters.
+-- The only live job is a second-layer weight. It vanishes when either
+-- its source or destination is inactive. Zero at either endpoint counts.
+#guard
+  let live : Mask 1 3 2 := ⟨fun
+    | .weight₂ l j => l == 0 && j == 1
+    | _ => false⟩
+  let a := fun _ : Fin 2 => GradientRational.constant (n := 1) 0
+  let choose := fun (ids : Fin 2 → Neuron 3 2) (mask : Mask 1 3 2) (z : QInterval) =>
+    witnessAware 1 ids a [] mask {best := some ⟨fun _ => z⟩}
+  let src : Fin 2 → Neuron 3 2 := ![.inl 1,.inl 2]
+  let dst : Fin 2 → Neuron 3 2 := ![.inr 0,.inr 1]
+  witnessAware 1 src a [] live {} == 1 &&
+    choose src live (fixed 1) == 1 && choose src live (fixed (-1)) == 1 &&
+    choose src live ⟨-1,0,by decide⟩ == 0 && choose dst live ⟨0,1,by decide⟩ == 0 &&
+    choose dst ⟨fun _ => false⟩ (fixed 0) == 1
+
+-- For x > 0, the output derivatives are 0, x+1/2 and x.
+-- The first table already covers zero for row 0 but not row 1.
+-- Pick the cut at -1, then prune the cut at -1/2 after visiting
+-- x < -1. With active seeding the same choice has a different cost.
+#guard
+  let m : Model 1 1 3 :=
+    ⟨fun _ _ => scale,fun _ => 4*scale,
+     fun l _ => if l == 0 then -scale else scale,
+     ![3*scale,-(7*scale/2),-4*scale],fun _ => 0,scale⟩
+  let I : Box Int 1 := fun _ => ⟨-3*scale,3*scale⟩
+  let a := search m I .affine activeFirst
+  let b := search m I .affine activeFirst witnessAware
+  let c := search m I .affine activeSeed witnessAware
+  (a.leaves,a.splits,a.skipped) == (4,3,0) &&
+    (b.leaves,b.splits,b.skipped,b.reordered) == (2,2,1,1) &&
+    (c.leaves,c.splits,c.skipped,c.reordered) == (4,3,0,1) &&
+    b.best.any fun t =>
+      (List.finRange 3).map (fun l => (t.get (.output l)).hi / (scale : ℚ)^7) == [2,7/2,3]
 
 theorem first_leaf {n h k : ℕ} (m : Model n h k) (ps : List (GradientClip.Point n)) :
     screen .selective true m ps {} full = full := rfl

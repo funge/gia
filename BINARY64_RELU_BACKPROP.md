@@ -258,6 +258,9 @@ also lets each child choose which remaining neuron to process next
 within its layer. The optional balanced rule maximizes an exact
 rational score on the current clipped region. All selectors preserve
 the same tight binary64 table.
+[Witness-aware boundary selection](GRADIENT_WIDTH.md#witness-aware-boundary-selection)
+favors neurons whose inactive side forces many live gradient coordinates
+to zero inside the ranges already established by earlier leaves.
 
 ### Proved examples
 
