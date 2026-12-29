@@ -15,6 +15,9 @@ enclosure and checks the loss of shared-input correlation.
 and binary64 gradient enclosures. The [XOR case study](XOR_NETWORKS.md)
 compares two classifiers' sharp input tolerances and exhibits a gradient
 extremum missed by corner sampling.
+[Sigmoid backpropagation](SIGMOID_BACKPROP.md) certifies the 1986 XOR
+network on four input boxes and proves the tightest binary64 enclosures
+of its predictions and all seven loss derivatives at the Boolean inputs.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion

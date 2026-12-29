@@ -45,6 +45,10 @@ A future binary64 implementation needs a separately justified endpoint-validatio
 and comparison route. No such native wiring or new floating-point assumption is
 introduced here.
 
+The [sigmoid backpropagation evaluator](SIGMOID_BACKPROP.md) reuses the
+real sigmoid defined here. It computes rational enclosures of sigmoid
+values and converts them to binary64 endpoints with a separate proof.
+
 ## Checked examples
 
 The [fixtures](tests/LogisticModelInference.lean) use one feature, weight 1 and

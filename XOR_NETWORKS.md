@@ -24,6 +24,10 @@ unit switches on when s > 3/2 and subtracts 2 from the output score s.
 We extended the circuit to real input boxes and proved `threshold_radius`.
 This is a classification example. We do not differentiate the step.
 
+The same chapter's Figure 3 uses smooth sigmoid units. The separate
+[sigmoid case study](SIGMOID_BACKPROP.md) proves a margin and gradient
+bounds at radius 1/32. Its maximum safe radius remains open.
+
 The second network is a new ReLU example chosen to exercise GIA's
 two-hidden-layer gradient evaluator. Its parameters are exactly
 representable in binary64.

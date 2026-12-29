@@ -795,3 +795,18 @@ name = "GradientSubtreeRefinement"
 
 [[lean_lib]]
 name = "GradientSubtreeQuadratic"
+
+[[lean_lib]]
+name = "SigmoidBackprop"
+
+[[lean_lib]]
+name = "SigmoidBounds"
+
+[[lean_lib]]
+name = "SigmoidGradient"
+
+[[lean_lib]]
+name = "SigmoidBinary64"
+
+[[lean_lib]]
+name = "SigmoidXor"

@@ -68,7 +68,7 @@ theorem relu_deriv {f : E → ℝ} {D : E →L[ℝ] ℝ} {p : E}
     apply hf.congr_of_eventuallyEq
     exact (continuousAt_const.eventually_lt hc hp).mono fun _ hq => max_eq_right hq.le
 
-private theorem half_square_deriv {f : E → ℝ} {p : E}
+theorem half_square_deriv {f : E → ℝ} {p : E}
     {D : E →L[ℝ] ℝ} (hf : HasFDerivAt f D p) :
     HasFDerivAt (fun q => (1 / 2 : ℝ) * f q ^ 2) (f p • D) p := by
   simp only [sq]
@@ -93,7 +93,7 @@ private theorem pullback (e : ℝ) (v m a db dv : Fin h → ℝ)
   simp only [mul_add, Finset.mul_sum, Finset.sum_add_distrib, mul_assoc]
   abel
 
-private theorem coord {F : Type} [NormedAddCommGroup F] [NormedSpace ℝ F]
+theorem coord {F : Type} [NormedAddCommGroup F] [NormedSpace ℝ F]
     {f : E → Fin n → F} {D : E →L[ℝ] (Fin n → F)} {p : E}
     (hf : HasFDerivAt f D p) (i : Fin n) :
     HasFDerivAt (fun q => f q i)
