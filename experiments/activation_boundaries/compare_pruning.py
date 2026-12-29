@@ -7,7 +7,8 @@ from check import expected, fixtures, net, request, run
 
 MODES = ("--affine", "--quadratic", "--adaptive-pruning")
 ORDERS = ("--active-first", "--active-seed")
-CUTS = ("--affine --active-first", "--affine --active-first --balanced")
+BASE = "--affine --active-first"
+CUTS = (BASE, BASE + " --balanced", BASE + " --witness-aware")
 
 
 def additional_networks():
@@ -20,6 +21,19 @@ def additional_networks():
     for i in range(96):
         h, k = 2 + i % 2, 2 + (i // 2) % 2
         yield net([(-1, 1), (-0.5, 2)], [vec(2) for _ in range(h)], vec(h),
+                  [vec(h) for _ in range(k)], vec(k), vec(k), *vec(2))
+
+
+def wider_networks():
+    """One varying input and three to five neurons per hidden layer."""
+    rng = random.Random(114)
+
+    def vec(size):
+        return tuple(rng.randint(-5, 5) for _ in range(size))
+
+    for i in range(48):
+        h, k = 3 + i % 3, 3 + (i // 3) % 3
+        yield net([(-3, 3)], [vec(1) for _ in range(h)], vec(h),
                   [vec(h) for _ in range(k)], vec(k), vec(k), *vec(2))
 
 
@@ -43,7 +57,7 @@ def compare(networks):
             assert output == answer, (mode, i, output, answer)
             if tag != "stable":
                 fields = list(map(int, tag.split(":")))
-                if mode == CUTS[1]:
+                if mode in CUTS[1:]:
                     assert 0 <= fields.pop() <= fields[1]
                 if mode in ORDERS or mode in CUTS:
                     leads = fields.pop()
@@ -66,7 +80,8 @@ def compare(networks):
     def solves(row):
         return 0 if row[0] == "stable" else int(row[0].split(":")[4])
 
-    for base, order in [("--adaptive-pruning", o) for o in ORDERS] + [CUTS]:
+    comparisons = [("--adaptive-pruning", o) for o in ORDERS] + [(BASE, cut) for cut in CUTS[1:]]
+    for base, order in comparisons:
         delta = [solves(b) - solves(a) for a, b in
                  zip(rows[base], rows[order], strict=True)]
         print(order, "networks with fewer/equal/more exact searches",
@@ -76,3 +91,4 @@ def compare(networks):
 if __name__ == "__main__":
     compare([data for name, data in fixtures() if name.startswith("seed")])
     compare(list(additional_networks()))
+    compare(list(wider_networks()))

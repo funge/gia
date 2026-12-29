@@ -203,7 +203,7 @@ def symmetric():
     return request(data), "22 " + ",".join(pairs + [f"{one}:{one}"])
 
 
-def check(mode, order=None, *, balance=False):
+def check(mode, order=None, *, selection=None):
     adaptive = mode != "exhaustive"
     prune = mode == "pruned"
     choose = mode == "adaptive-pruning"
@@ -224,7 +224,7 @@ def check(mode, order=None, *, balance=False):
         row, answer = symmetric()
         requests.append(row)
         answers.append(("symmetric", answer))
-    flags = ([order] if order else []) + (["--balanced"] if balance else [])
+    flags = ([order] if order else []) + ([selection] if selection else [])
     args = ("--" + mode, *flags, "--profile") if adaptive else ()
     # Keep each independent Lean process small.
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -240,7 +240,7 @@ def check(mode, order=None, *, balance=False):
             tag, output = got.split()
             if tag not in ("invalid", "stable"):
                 visited, expanded, removed, *work = map(int, tag.split(":"))
-                if balance:
+                if selection:
                     changed = work.pop()
                     assert 0 <= changed <= expanded
                     reordered += changed
@@ -293,7 +293,7 @@ def check(mode, order=None, *, balance=False):
                 if not removed:
                     assert visited == count
                 stats = visited, expanded, removed
-                if balance:
+                if selection:
                     if name == "repeated":
                         assert changed == 0  # Equal scores keep descending order.
                 elif order:
@@ -363,7 +363,7 @@ def check(mode, order=None, *, balance=False):
                   f"and {executed} required exact search")
         if order:
             print(f"Active side first on {active_leads}/{splits} expanded splits")
-        if balance:
+        if selection:
             assert reordered > 0
             print(f"Selected a different boundary on {reordered}/{splits} expanded splits")
         if choose:
@@ -388,6 +388,21 @@ def check_selection():
     print("PASS all four first-layer cut and side combinations")
 
 
+def check_witness_selection():
+    """The witness from x > 0 lets us prune the remaining cut at -1/2."""
+    data = net([(-3, 3)], [(1,)], [4], [(-1,), (1,), (1,)], [3, -3.5, -4], [0]*3, 1, 0)
+    count, answer = expected(data)
+    assert count == "4"
+    for flags, profile in [
+        (("--active-first",), "4:3:0:16:14:3"),
+        (("--active-first", "--witness-aware"), "2:2:1:14:14:2:1"),
+        (("--active-seed", "--witness-aware"), "4:3:0:16:14:1:1"),
+    ]:
+        [row] = run([request(data)], ("--affine", *flags, "--profile"))
+        assert row == f"{profile} {answer}", (flags, row)
+    print("PASS witness-aware selection after the first strict leaf")
+
+
 def check_plain():
     """Exercise the proved evaluator without the driver's work counters."""
     data = dict(fixtures())
@@ -401,6 +416,8 @@ def check_plain():
     modes = ("--pruned", "--subtree", "--selective", "--affine", "--quadratic", "--adaptive-pruning")
     schedules = [("--adaptive-pruning", order) for order in ("--active-first", "--active-seed")]
     schedules.extend([("--subtree", "--balanced"), ("--adaptive-pruning", "--active-seed", "--balanced")])
+    schedules.extend([("--affine", "--witness-aware"),
+                      ("--adaptive-pruning", "--active-seed", "--witness-aware")])
     for args in [(mode,) for mode in modes] + schedules:
         rows = run([request(data[name]) for name in names], args)
         for name, row in zip(names, rows, strict=True):
@@ -409,7 +426,8 @@ def check_plain():
 
 
 if __name__ == "__main__":
-    check("affine", "--active-first", balance=True)
+    check("affine", "--active-first", selection="--witness-aware")
+    check("affine", "--active-first", selection="--balanced")
     check("adaptive-pruning", "--active-first")
     check("adaptive-pruning", "--active-seed")
     check("adaptive-pruning")
@@ -418,6 +436,7 @@ if __name__ == "__main__":
     check("selective")
     check("subtree")
     check_selection()
+    check_witness_selection()
     check_plain()
     check("pruned")
     check("adaptive")

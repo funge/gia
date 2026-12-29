@@ -208,12 +208,17 @@ def activeFirst : Priority n h k := fun _ _ _ _ => true
 supplied witnesses. An infeasible path does not end this preference. -/
 def activeSeed : Priority n h k := fun _ _ _ b => b.best.isNone
 
+/-- Original neuron identity survives deletion of earlier cuts, even
+when distinct rows define exactly the same plane. -/
+abbrev Neuron (h k : ℕ) := Fin h ⊕ Fin k
+
 /-- At each node choose an index from the remaining boundaries of
 the current layer. The list is nonempty by construction. -/
-abbrev Selector (n h k : ℕ) := (r : ℕ) → (Fin (r+1) → Factor n) →
+abbrev Selector (n h k : ℕ) := (r : ℕ) → (Fin (r+1) → Neuron h k) →
+  (Fin (r+1) → Factor n) →
   List (Point n) → Mask n h k → State n h k → Fin (r+1)
 
-def descending : Selector n h k := fun r _ _ _ _ => Fin.last r
+def descending : Selector n h k := fun r _ _ _ _ _ => Fin.last r
 
 /-- Process an identically zero plane first (no strict child), then
 forced signs. For crossings prefer comparable margins on both sides.
@@ -254,15 +259,15 @@ private theorem best_max (score : Fin (r+1) → ℚ) (i k : Fin (r+1)) (js : Lis
       · exact .inr mem
 
 /-- Recompute on each clipped region. Break ties by descending index. -/
-def balanced : Selector n h k := fun r a ps _ _ =>
+def balanced : Selector n h k := fun r _ a ps _ _ =>
   let score := fun i => boundaryScore (extent (a i) ps)
   if r = 0 then Fin.last r else
   best score (Fin.last r) (score (Fin.last r)) (List.finRange r).reverse
 
-theorem balanced_max (a : Fin (r+1) → Factor n) (ps : List (Point n))
+theorem balanced_max (ids : Fin (r+1) → Neuron h k) (a : Fin (r+1) → Factor n) (ps : List (Point n))
     (live : Mask n h k) (b : State n h k) (i : Fin (r+1)) :
     boundaryScore (extent (a i) ps) ≤
-      boundaryScore (extent (a (balanced r a ps live b)) ps) := by
+      boundaryScore (extent (a (balanced r ids a ps live b)) ps) := by
   unfold balanced
   dsimp only
   split
@@ -270,6 +275,79 @@ theorem balanced_max (a : Fin (r+1) → Factor n) (ps : List (Point n))
     have eq : i = Fin.last 0 := by omega
     rw [eq]
   apply best_max (fun j => boundaryScore (extent (a j) ps))
+  cases i using Fin.lastCases <;> simp
+
+/-- Coordinates forced to zero by an inactive unit. The first layer
+also gates the corresponding column of the second weight matrix. -/
+def gated : Neuron h k → List (Coord n h k)
+  | .inl j => .bias₁ j :: (List.finRange n).map (.weight₁ j) ++
+      (List.finRange k).map (fun l => .weight₂ l j)
+  | .inr l => .bias₂ l :: .output l :: (List.finRange h).map (.weight₂ l)
+
+theorem inactive_zero (m : Model n h k) (x : Vec n) (u : Neuron h k)
+    (off : Sum.elim s.1 s.2 u = false) {q : Coord n h k} (hq : q ∈ gated u) :
+    objective m s x q = 0 := by
+  cases u with
+  | inl j =>
+    change s.1 j = false at off
+    simp only [gated,List.mem_append,List.mem_cons,List.mem_map] at hq
+    rcases hq with (rfl | ⟨i,_,rfl⟩) | ⟨l,_,rfl⟩ <;>
+      simp [objective,forms,blocks,gate,get,off,const_val]
+  | inr l =>
+    change s.2 l = false at off
+    simp only [gated,List.mem_cons,List.mem_map] at hq
+    rcases hq with rfl | rfl | ⟨j,_,rfl⟩ <;>
+      simp [objective,forms,blocks,gate,get,off,const_val]
+
+theorem gated_nodup (u : Neuron h k) : (gated (n := n) u).Nodup := by
+  cases u with
+  | inl j =>
+    simp only [gated,List.nodup_append,List.nodup_cons]
+    refine ⟨⟨by simp, List.Nodup.map (by intro i l h; injection h) (List.nodup_finRange _)⟩,
+      List.Nodup.map (by intro i l h; injection h) (List.nodup_finRange _),?_⟩
+    simp [List.disjoint_left]
+  | inr l =>
+    simp only [gated,List.nodup_cons]
+    exact ⟨by simp,by simp,List.Nodup.map (by intro i j h; injection h) (List.nodup_finRange _)⟩
+
+/-- Live coordinates whose forced zero is already in the incumbent.
+This predicts an opportunity on the inactive side. It never retires
+a coordinate or asserts that the side has a strict completion. -/
+def witnessedZeros (live : Mask n h k) (t : Table n h k) (u : Neuron h k) :=
+  (gated u).filter fun q => live.get q && contained (fixed 0) (t.get q)
+
+theorem mem_witnessedZeros (m : Model n h k) (x : Vec n) (u : Neuron h k)
+    (off : Sum.elim s.1 s.2 u = false) (live : Mask n h k) (t : Table n h k)
+    (q : Coord n h k) :
+    q ∈ witnessedZeros live t u ↔ q ∈ gated u ∧ live.get q = true ∧
+      (t.get q).Contains (objective m s x q) := by
+  by_cases hg : q ∈ gated u
+  · rw [inactive_zero m x u off hg]
+    simp [witnessedZeros,hg,contained,fixed,QInterval.point,QInterval.Contains]
+  simp [witnessedZeros,hg]
+
+/-- Favor the unit with the most live, already witnessed zeros.
+Until the first table exists, and on ties, keep descending order.
+There is no speculative clipping or extra gradient evaluation. -/
+def witnessAware : Selector n h k := fun r ids _ _ live b =>
+  if r = 0 then Fin.last r else
+  match b.best with
+  | none => Fin.last r
+  | some t =>
+    let score := fun i => ((witnessedZeros live t (ids i)).length : ℚ)
+    best score (Fin.last r) (score (Fin.last r)) (List.finRange r).reverse
+
+theorem witnessAware_max (ids : Fin (r+1) → Neuron h k) (a : Fin (r+1) → Factor n)
+    (ps : List (Point n)) (live : Mask n h k) (b : State n h k)
+    {t : Table n h k} (ht : b.best = some t) (i : Fin (r+1)) :
+    (witnessedZeros live t (ids i)).length ≤
+      (witnessedZeros live t (ids (witnessAware r ids a ps live b))).length := by
+  simp only [witnessAware,ht]
+  split
+  · subst r
+    rw [show i = Fin.last 0 by omega]
+  rw [← Nat.cast_le (α := ℚ)]
+  apply best_max (fun j => ((witnessedZeros live t (ids j)).length : ℚ))
   cases i using Fin.lastCases <;> simp
 
 /-- Test a genuine split before clipping either child. One-sided
@@ -296,20 +374,20 @@ private def branch (priority : Priority n h k) (mode : Mode) (m : Model n h k)
 the same index when reassembling the mask for the next layer. Each
 child can choose its own next cut using its own clipped points. -/
 def explore (pick : Selector n h k) (priority : Priority n h k) (mode : Mode) (m : Model n h k) :
-    {r : ℕ} → (Fin r → Factor n) → Visit n h k r →
+    {r : ℕ} → (Fin r → Neuron h k) → (Fin r → Factor n) → Visit n h k r →
     List (Point n) → Mask n h k → State n h k → State n h k
-  | 0, _, visit, ps, live, b => if ps.isEmpty then b else visit (fun _ => false) ps live b
-  | r+1, a, visit, ps, live, b =>
+  | 0, _, _, visit, ps, live, b => if ps.isEmpty then b else visit (fun _ => false) ps live b
+  | r+1, ids, a, visit, ps, live, b =>
     if ps.isEmpty then b else
-    let i := pick r a ps live b
+    let i := pick r ids a ps live b
     branch priority mode m (a i) (i != Fin.last r) (fun v =>
-      explore pick priority mode m (r := r) (fun j => a (i.succAbove j))
+      explore pick priority mode m (r := r) (i.removeNth ids) (fun j => a (i.succAbove j))
         (fun u => visit (i.insertNth v u))) ps live b
 
 def search (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
     (priority : Priority n h k := inactiveFirst) (pick : Selector n h k := descending) : State n h k :=
-  explore pick priority mode m (first m) (fun u ps live b =>
-    explore pick priority mode m (GradientSubdivision.next m u)
+  explore pick priority mode m Sum.inl (first m) (fun u ps live b =>
+    explore pick priority mode m Sum.inr (GradientSubdivision.next m u)
       (fun v => recordLeaf mode m (u,v)) ps live b) (points I []) full {}
 
 variable {mode : Mode} {live : Mask n h k} {test : Bool} {b c d : State n h k} {fs : List (Factor n)}
@@ -533,12 +611,12 @@ theorem insert_region (a : Fin (r+1) → Factor n) (i : Fin (r+1)) (v : Bool)
   simp [region,and_comm,and_assoc,and_left_comm]
 
 private theorem explore_spec (pick : Selector n h k) (priority : Priority n h k) (mode : Mode)
-    (a : Fin r → Factor n) (visit : Visit n h k r)
+    (ids : Fin r → Neuron h k) (a : Fin r → Factor n) (visit : Visit n h k r)
     (P : Pattern h k → Vec n → Prop) (route : Pattern h k → Fin r → Bool)
     (hp : ∀ s x, P s x → x ∈ region I (planes m s) ∧
       x ∈ region I (constraints a (route s) ++ fs))
     (hv : Ready m I fs a visit P route) (hb : Valid m I b) :
-    let out := explore pick priority mode m a visit (points I fs) live b
+    let out := explore pick priority mode m ids a visit (points I fs) live b
     Step m I b out ∧ ∀ s x, P s x → CoveredOn live m out s x := by
   induction r generalizing fs live b P with
   | zero =>
@@ -557,12 +635,12 @@ private theorem explore_spec (pick : Selector n h k) (priority : Priority n h k)
     exact ⟨h.1,fun s x hs => h.2 s x hs (funext fun i => Fin.elim0 i)⟩
   | succ r ih =>
     let qs := points I fs
-    let i := pick r a qs live b
+    let i := pick r ids a qs live b
     let rest := fun j => a (i.succAbove j)
     let tail := fun s => i.removeNth (route s)
     have sub (s x) (hs : P s x) : x ∈ region I fs :=
       ⟨(hp s x hs).2.1,fun f hf => (hp s x hs).2.2 f (List.mem_append.mpr (.inr hf))⟩
-    let next := fun v => explore pick priority mode m rest
+    let next := fun v => explore pick priority mode m (i.removeNth ids) rest
       (fun u => visit (i.insertNth v u))
     have child (v : Bool) (jobs : Mask n h k) (c : State n h k) (hc : Valid m I c) :
         let out := next v (advance (signed v (a i)) qs) jobs c
@@ -580,7 +658,7 @@ private theorem explore_spec (pick : Selector n h k) (priority : Priority n h k)
         intro u gs l t ht eq hn
         have h := hv (i.insertNth v u) gs l t ht (eq.trans (insert_region a i v u)) hn
         exact ⟨h.1,fun s x hs he => h.2 s x hs.1 (Fin.eq_insertNth_iff.mpr ⟨hs.2,he⟩)⟩
-      have h := ih (live := jobs) rest _ Q tail path ready hc
+      have h := ih (live := jobs) (i.removeNth ids) rest _ Q tail path ready hc
       exact ⟨h.1,fun s x hs he => h.2 s x ⟨hs,he⟩⟩
     rw [explore]
     split
@@ -636,7 +714,7 @@ theorem search_spec (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
       x ∈ region I (constraints (first m) s.1 ++ []) := by
     rw [List.append_nil]
     exact ⟨hs.1,fun f hf => hs.2 f (List.mem_append.mpr (.inl hf))⟩
-  let visit : Visit n h k h := fun u ps live b => explore pick priority mode m (GradientSubdivision.next m u)
+  let visit : Visit n h k h := fun u ps live b => explore pick priority mode m Sum.inr (GradientSubdivision.next m u)
     (fun v => recordLeaf mode m (u,v)) ps live b
   have hv : Ready m I [] (first m) visit (fun s x => x ∈ region I (planes m s)) Prod.fst := by
     intro u gs live b hb same _
@@ -658,9 +736,9 @@ theorem search_spec (m : Model n h k) (I : Box Int n) (mode : Mode := .whole)
       refine ⟨h.1,?_⟩
       rintro ⟨w,z⟩ x ⟨hs,rfl⟩ rfl
       exact h.2 _ (by rw [final]; exact hs)
-    have h := explore_spec (live := live) pick priority mode _ _ P _ hp ready hb
+    have h := explore_spec (live := live) pick priority mode Sum.inr _ _ P _ hp ready hb
     exact ⟨h.1,fun s x hs he => h.2 s x ⟨hs,he⟩⟩
-  have h := explore_spec (live := full) pick priority mode _ _ _ _ (fun s x hs => ⟨hs,path s x hs⟩) hv
+  have h := explore_spec (live := full) pick priority mode Sum.inl _ _ _ _ (fun s x hs => ⟨hs,path s x hs⟩) hv
     (b := {}) (by simp [Valid])
   exact ⟨h.1.valid,fun s x hs q => h.2 s x hs q rfl⟩
 
