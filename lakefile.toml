@@ -825,3 +825,9 @@ name = "Binary64Step"
 
 [[lean_lib]]
 name = "SigmoidXorStep"
+
+[[lean_lib]]
+name = "SigmoidXorTraining"
+
+[[lean_lib]]
+name = "SigmoidIteration"

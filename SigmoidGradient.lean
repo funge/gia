@@ -36,51 +36,71 @@ def Contains (B : Params QInterval n h) (g : Params ℝ n h) : Prop :=
     InBox B.2.2.1 g.2.2.1 ∧ InBox B.2.2.2.1 g.2.2.2.1 ∧
     B.2.2.2.2.Contains g.2.2.2.2
 
+@[inline]
+def singleton (p : Params ℚ n h) : Params QInterval n h :=
+  (fun i => .point (p.1 i),fun j i => .point (p.2.1 j i),fun j => .point (p.2.2.1 j),
+    fun j => .point (p.2.2.2.1 j),.point p.2.2.2.2)
+
+theorem singleton_sound (p : Params ℚ n h) : Contains (singleton p) (real p) :=
+  ⟨fun _ => point _,fun _ _ => point _,fun _ => point _,fun _ => point _,point _⟩
+
 /-- The same hidden activations supply the output and backward pass.
 Only the activation endpoints are rounded to the chosen dyadic grid. -/
-def run (degree bits : ℕ) (p : Params ℚ n h) (X : Fin n → QInterval)
+def runBox (degree bits : ℕ) (p : Params QInterval n h) (X : Fin n → QInterval)
     (target : ℚ) : Result n h :=
   let a := Vector.ofFn fun j => SigmoidBounds.bounds degree bits
-    (LinearModelInference.bounds (p.2.1 j) (p.2.2.1 j) X)
-  let z := (IntervalDotProduct.weightedBounds p.1 X).add
-    (LinearModelInference.bounds p.2.2.2.1 p.2.2.2.2 fun j => a[j])
+    ((IntervalDotProduct.bounds (p.2.1 j) X).add (p.2.2.1 j))
+  let z := (IntervalDotProduct.bounds p.1 X).add
+    ((IntervalDotProduct.bounds p.2.2.2.1 fun j => a[j]).add p.2.2.2.2)
   let y := SigmoidBounds.bounds degree bits z
   let δ := (y.sub (.point target)).mul (slopeBounds y)
-  let d := Vector.ofFn fun j => (δ.mul (.point (p.2.2.2.1 j))).mul (slopeBounds a[j])
+  let d := Vector.ofFn fun j => (δ.mul (p.2.2.2.1 j)).mul (slopeBounds a[j])
   ⟨y,fun i => δ.mul (X i), fun j i => d[j].mul (X i), fun j => d[j],
     fun j => δ.mul a[j], δ⟩
 
 private theorem get {α : Type} (f : Fin n → α) (i : Fin n) : (Vector.ofFn f)[i] = f i :=
   Vector.getElem_ofFn i.isLt
 
+theorem runBox_sound (degree bits : ℕ) {p : Params QInterval n h} {θ : Params ℝ n h}
+    (hp : Contains p θ) {X : Fin n → QInterval}
+    {x : Fin n → ℝ} (hx : InBox X x) (target : ℚ) :
+    let B := runBox degree bits p X target
+    B.prediction.Contains (predict θ x) ∧
+      Contains B.grad (gradient θ x target) := by
+  let a := Vector.ofFn fun j => SigmoidBounds.bounds degree bits
+    ((IntervalDotProduct.bounds (p.2.1 j) X).add (p.2.2.1 j))
+  have ha : InBox (fun j => a[j]) (SigmoidBackprop.hidden θ x) := by
+    intro j
+    simp only [a,get]
+    exact SigmoidBounds.sound degree bits (add_encloses (IntervalDotProduct.sound (hp.2.1 j) hx) (hp.2.2.1 j))
+  let z := (IntervalDotProduct.bounds p.1 X).add
+    ((IntervalDotProduct.bounds p.2.2.2.1 fun j => a[j]).add p.2.2.2.2)
+  have hz : z.Contains (logit θ x) :=
+    add_encloses (IntervalDotProduct.sound hp.1 hx)
+      (add_encloses (IntervalDotProduct.sound hp.2.2.2.1 ha) hp.2.2.2.2)
+  let y := SigmoidBounds.bounds degree bits z
+  have hy : y.Contains (predict θ x) := SigmoidBounds.sound degree bits hz
+  let δ := (y.sub (.point target)).mul (slopeBounds y)
+  have hδ : δ.Contains (gradient θ x target).2.2.2.2 :=
+    mul_encloses (sub_encloses hy (point target)) (slope_sound hy)
+  let d := Vector.ofFn fun j => (δ.mul (p.2.2.2.1 j)).mul (slopeBounds a[j])
+  have hd : InBox (fun j => d[j]) (gradient θ x target).2.2.1 := by
+    intro j
+    simp only [d,get]
+    exact mul_encloses (mul_encloses hδ (hp.2.2.2.1 j)) (slope_sound (ha j))
+  exact ⟨hy,fun i => mul_encloses hδ (hx i),fun j i => mul_encloses (hd j) (hx i),
+    hd,fun j => mul_encloses hδ (ha j),hδ⟩
+
+def run (degree bits : ℕ) (p : Params ℚ n h) (X : Fin n → QInterval)
+    (target : ℚ) : Result n h :=
+  runBox degree bits (singleton p) X target
+
 theorem run_sound (degree bits : ℕ) (p : Params ℚ n h) {X : Fin n → QInterval}
     {x : Fin n → ℝ} (hx : InBox X x) (target : ℚ) :
     let B := run degree bits p X target
     B.prediction.Contains (predict (real p) x) ∧
-      Contains B.grad (gradient (real p) x target) := by
-  let a := Vector.ofFn fun j => SigmoidBounds.bounds degree bits
-    (LinearModelInference.bounds (p.2.1 j) (p.2.2.1 j) X)
-  have ha : InBox (fun j => a[j]) (SigmoidBackprop.hidden (real p) x) := by
-    intro j
-    simp only [a,get]
-    exact SigmoidBounds.sound degree bits (LinearModelInference.sound (p.2.1 j) (p.2.2.1 j) hx)
-  let z := (IntervalDotProduct.weightedBounds p.1 X).add
-    (LinearModelInference.bounds p.2.2.2.1 p.2.2.2.2 fun j => a[j])
-  have hz : z.Contains (logit (real p) x) :=
-    add_encloses (IntervalDotProduct.weighted_sound p.1 hx)
-      (LinearModelInference.sound p.2.2.2.1 p.2.2.2.2 ha)
-  let y := SigmoidBounds.bounds degree bits z
-  have hy : y.Contains (predict (real p) x) := SigmoidBounds.sound degree bits hz
-  let δ := (y.sub (.point target)).mul (slopeBounds y)
-  have hδ : δ.Contains (gradient (real p) x target).2.2.2.2 :=
-    mul_encloses (sub_encloses hy (point target)) (slope_sound hy)
-  let d := Vector.ofFn fun j => (δ.mul (.point (p.2.2.2.1 j))).mul (slopeBounds a[j])
-  have hd : InBox (fun j => d[j]) (gradient (real p) x target).2.2.1 := by
-    intro j
-    simp only [d,get]
-    exact mul_encloses (mul_encloses hδ (point (p.2.2.2.1 j))) (slope_sound (ha j))
-  exact ⟨hy,fun i => mul_encloses hδ (hx i),fun j i => mul_encloses (hd j) (hx i),
-    hd,fun j => mul_encloses hδ (ha j),hδ⟩
+      Contains B.grad (gradient (real p) x target) :=
+  runBox_sound degree bits (singleton_sound p) hx target
 
 /-- Enclosure of the coefficients of the joint Fréchet derivative. -/
 theorem certified (degree bits : ℕ) (p : Params ℚ n h) {X : Fin n → QInterval}

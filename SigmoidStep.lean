@@ -15,32 +15,62 @@ noncomputable def step (η : ℝ) (r : Reduction k) (X : Fin k → Fin n → ℝ
 private theorem point (q : ℚ) : (QInterval.point q).Contains q := ⟨le_rfl,le_rfl⟩
 
 /-- Outward dyadic compression limits the input size of the next sigmoid. -/
-def updated (bits : ℕ) (η p : ℚ) (g : QInterval) : QInterval :=
-  let z := (QInterval.point p).sub ((QInterval.point η).mul g)
+def updateInterval (bits : ℕ) (η : ℚ) (p g : QInterval) : QInterval :=
+  let z := p.sub ((QInterval.point η).mul g)
   ⟨SigmoidBounds.down bits z.lo,SigmoidBounds.up bits z.hi,
     (SigmoidBounds.down_le _ _).trans (z.ordered.trans (SigmoidBounds.le_up _ _))⟩
 
-theorem updated_sound (bits : ℕ) (η p : ℚ) {g : QInterval} {d : ℝ} (hg : g.Contains d) :
-    (updated bits η p g).Contains ((p : ℝ) - (η : ℝ) * d) := by
-  have hz := sub_encloses (point p) (mul_encloses (point η) hg)
+theorem updateInterval_sound (bits : ℕ) (η : ℚ) {p g : QInterval} {a d : ℝ}
+    (hp : p.Contains a) (hg : g.Contains d) :
+    (updateInterval bits η p g).Contains (a - (η : ℝ) * d) := by
+  have hz := sub_encloses hp (mul_encloses (point η) hg)
   exact ⟨(Rat.cast_le.mpr (SigmoidBounds.down_le _ _)).trans hz.1,
     hz.2.trans (Rat.cast_le.mpr (SigmoidBounds.le_up _ _))⟩
+
+def updated (bits : ℕ) (η p : ℚ) (g : QInterval) : QInterval :=
+  updateInterval bits η (.point p) g
+
+theorem updated_sound (bits : ℕ) (η p : ℚ) {g : QInterval} {d : ℝ} (hg : g.Contains d) :
+    (updated bits η p g).Contains ((p : ℝ) - (η : ℝ) * d) :=
+  updateInterval_sound bits η (point p) hg
+
+/-- A parameter box can be fed back into the next gradient evaluation. -/
+@[inline]
+def boxStep (degree bits : ℕ) (η : ℚ) (r : Reduction k) (P : Params QInterval n h)
+    (X : Fin k → Fin n → QInterval) (t : Fin k → ℚ) : Params QInterval n h :=
+  let b := runBox degree bits r P X t
+  let f := fun q => updateInterval bits η (select (.point 0) P q) (b q)
+  (fun i => f (.direct i),fun j i => f (.weight j i),fun j => f (.bias j),
+    fun j => f (.readout j),f .offset)
+
+theorem boxStep_sound (degree bits : ℕ) (η : ℚ) (r : Reduction k)
+    {P : Params QInterval n h} {p : Params ℝ n h} (hp : Contains P p)
+    {X : Fin k → Fin n → QInterval} {x : Fin k → Fin n → ℝ} (hx : ∀ i, InBox (X i) (x i))
+    (t : Fin k → ℚ) :
+    Contains (boxStep degree bits η r P X t) (step η r x (fun i => t i) p) := by
+  have hs (q : Entry n h) : (select (.point 0) P q).Contains (select 0 p q) := by
+    obtain ⟨d,w,b,v,c⟩ := hp
+    cases q with
+    | objective => simp [select,QInterval.point,QInterval.Contains]
+    | direct i => exact d i
+    | weight j i => exact w j i
+    | bias j => exact b j
+    | readout j => exact v j
+    | offset => exact c
+  have f := fun q => updateInterval_sound bits η (hs q) (runBox_sound degree bits r hp hx t q)
+  exact ⟨fun i => f (.direct i),fun j i => f (.weight j i),fun j => f (.bias j),
+    fun j => f (.readout j),f .offset⟩
 
 @[inline]
 def stepBounds (degree bits : ℕ) (η : ℚ) (r : Reduction k) (p : Params ℚ n h)
     (X : Fin k → Fin n → QInterval) (t : Fin k → ℚ) : Params QInterval n h :=
-  let b := run degree bits r p X t
-  let f := fun q => updated bits η (select 0 p q) (b q)
-  (fun i => f (.direct i),fun j i => f (.weight j i),fun j => f (.bias j),
-    fun j => f (.readout j), f .offset)
+  boxStep degree bits η r (SigmoidGradient.singleton p) X t
 
 theorem step_sound (degree bits : ℕ) (η : ℚ) (r : Reduction k) (p : Params ℚ n h)
     {X : Fin k → Fin n → QInterval} {x : Fin k → Fin n → ℝ} (hx : ∀ i, InBox (X i) (x i))
     (t : Fin k → ℚ) :
-    Contains (stepBounds degree bits η r p X t) (step η r x (fun i => t i) (real p)) := by
-  have f := fun q => updated_sound bits η (select 0 p q) (run_sound degree bits r p hx t q)
-  exact ⟨fun i => f (.direct i),fun j i => f (.weight j i),fun j => f (.bias j),
-    fun j => f (.readout j),f .offset⟩
+    Contains (stepBounds degree bits η r p X t) (step η r x (fun i => t i) (real p)) :=
+  boxStep_sound degree bits η r (SigmoidGradient.singleton_sound p) hx t
 
 /-- A new forward pass with interval parameters and interval inputs. -/
 def prediction (degree bits : ℕ) (P : Params QInterval n h) (X : Fin n → QInterval) :

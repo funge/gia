@@ -24,6 +24,9 @@ printed parameters are nonstationary.
 [A certified gradient step](SIGMOID_BACKPROP.md#one-certified-gradient-step)
 then proves that a simultaneous update at learning rate 1/2 decreases
 the summed loss in exact arithmetic and with binary64 parameter updates.
+[Ten certified training steps](SIGMOID_BACKPROP.md#ten-certified-training-steps)
+extend both proofs through ten successive models and track how each
+training example changes.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion

@@ -69,7 +69,7 @@ private theorem verified (i : Fin 7) :
     value (trace i).updated = read updatedParams i := by
   fin_cases i <;> decide +kernel
 
-private theorem cast_read (p : Params ℚ 2 1) (i : Fin 7) :
+theorem cast_read (p : Params ℚ 2 1) (i : Fin 7) :
     ((read p i : ℚ) : ℝ) = read (real p) i := by
   fin_cases i <;> rfl
 
@@ -116,7 +116,7 @@ private def proposeLoss (b : QInterval) : ℕ × ℕ :=
 
 abbrev LossWords := (ℕ × ℕ) × (ℕ × ℕ) × (ℕ × ℕ)
 
-private def proposals (a b : QInterval) : LossWords :=
+def proposals (a b : QInterval) : LossWords :=
   (proposeLoss a,proposeLoss b,proposeLoss (a.sub b))
 
 def exactWords : LossWords := eval% (proposals (report .sum .objective) exactLoss)
@@ -124,7 +124,7 @@ def binaryWords : LossWords := eval% (proposals (binaryReport .objective) binary
 
 private def pair (w : ℕ × ℕ) : HardwareAddition.Bounds Binary64.Word := ⟨w.1,w.2⟩
 
-private def checkLoss (a b : QInterval) (w : LossWords) : Bool :=
+def checkLoss (a b : QInterval) (w : LossWords) : Bool :=
   SigmoidBinary64.verify a (pair w.1) &&
     SigmoidBinary64.verify b (pair w.2.1) &&
     SigmoidBinary64.verify (a.sub b) (pair w.2.2)
@@ -134,7 +134,7 @@ def Tight (w : LossWords) (a b : ℝ) : Prop :=
   GradientOptimal.Tightest (pair w.2.1) {b} ∧
   GradientOptimal.Tightest (pair w.2.2) {a-b}
 
-private theorem tight {A B : QInterval} {a b : ℝ} (ha : A.Contains a)
+theorem tight {A B : QInterval} {a b : ℝ} (ha : A.Contains a)
     (hb : B.Contains b) {w : LossWords} (h : checkLoss A B w = true) : Tight w a b := by
   simp only [checkLoss,Bool.and_eq_true] at h
   exact ⟨SigmoidBinary64.verify_sound ha h.1.1,SigmoidBinary64.verify_sound hb h.1.2,
