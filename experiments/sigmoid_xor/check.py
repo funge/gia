@@ -224,7 +224,9 @@ def check_training(lines, steps):
         header, *data = lines[stride*i:stride*(i+1)]
         tag, index, degree, bits = header.split()
         assert tag == "step" and int(index) == i+1
-        if (degree, bits) != ("17", "72"):
+        if steps == 10000:
+            assert (degree, bits) == ("12", "128")
+        elif (degree, bits) != ("17", "72"):
             assert (degree, bits) == ("19", "88")
             retries.append(i+1)
         transition(data[:9], states, i+1, ties)
@@ -239,8 +241,14 @@ def check_training(lines, steps):
                 diff = max(abs(x-y) for x, y in zip(*states.values(), strict=True))
                 print(f"Loss width {loss_width:.6e}, max parameter width {param_width:.6e}, "
                       f"max parameter difference {diff:.6e}")
-    assert [k for k in retries if k <= 100] == ([12, 23, 25, 32, 83, 91, 94] if steps >= 100 else [])
-    assert ties == [(k, i) for k, i in [(77, 5), (380, 6)] if k <= steps]
+    if steps != 10000:
+        assert [k for k in retries if k <= 100] == ([12, 23, 25, 32, 83, 91, 94] if steps >= 100 else [])
+    expected = [(77, 5), (380, 6), (1450, 4), (2836, 0), (2836, 1)]
+    assert ties == [(k, i) for k, i in expected if k <= steps]
+    if steps == 10000:
+        assert D("2e-18") < a-b < D("4e-18")
+        assert loss_width < 1e-30
+        print(f"Exact ties {ties}")
     if steps == 1000:
         assert len(retries) == 194
         assert D("1e-17") < b-a < D("3e-17")
@@ -253,6 +261,8 @@ def check_training(lines, steps):
         check_losses(row, name, old, new)
         if steps == 1000:
             assert D("0.570616") < (old-new)/old < D("0.570617")
+        if steps == 10000:
+            assert D("0.935034") < (old-new)/old < D("0.935035")
         print(f"{name} loss decrease {old-new:.20f} ({100*(old-new)/old:.9f}%)")
         pred = [values(states[name], D(u), D(v), D(u != v))[0] for u, v in PAIRS]
         print("Predictions", *(f"{y:.9f}" for y in pred))
@@ -280,3 +290,10 @@ if __name__ == "__main__":
         for i in range(100):
             assert thousand[11*i:11*i+10] == long_run[11*i:11*i+10]
         check_training(thousand, 1000)
+
+        # The first grid boxes are narrower than the error of a 100-digit reference.
+        context.prec = 130
+        full = subprocess.check_output([*cmd, "train", "10000"], cwd=ROOT, text=True).splitlines()
+        for i in range(1000):
+            assert full[11*i+1:11*i+10] == thousand[11*i+1:11*i+10]
+        check_training(full, 10000)

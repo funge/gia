@@ -35,6 +35,10 @@ at step 77.
 reduce the loss by about 57.06% on both paths. All four examples
 improve over their starting losses. The precision survey shows when
 interval widening prevents certification of the tightest binary64 bounds.
+[Ten thousand certified training steps](SIGMOID_BACKPROP.md#ten-thousand-certified-training-steps)
+reduce the loss by 93.5034% to 93.5035% on both paths. Fixed-point
+intervals certify strict descent and the tightest binary64 loss bounds
+at every step. Each final prediction is within 0.034 of its target.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion

@@ -1,3 +1,5 @@
+import XorGridBlocks
+import XorGridStep
 import SigmoidBinary64
 import XorHundred
 import XorThousandTrace
@@ -101,17 +103,67 @@ private def survey (degree bits : ℕ) : IO Unit := do
     prev := cur
   IO.println s!"degree {degree} bits {bits} descent {descent} firstMiss {first} misses {missed} width {prev.hi-prev.lo}"
 
+open XorGrid in
+private def gridSurvey (p : ℕ) : IO Unit := do
+  let mut m := initial p
+  let mut a := XorGrid.batch p m
+  let mut first := "none"
+  let mut missed := 0
+  for k in List.range 10000 do
+    m := exactNext m a.2
+    let b := XorGrid.batch p m
+    unless b.1.2 < a.1.1 do
+      IO.println s!"bits {p} degree {degree p} firstMiss {first} firstDescentMiss {k+1}"
+      return
+    unless losses p a.1 b.1 do
+      if missed == 0 then first := toString (k+1)
+      missed := missed+1
+    a := b
+  IO.println s!"bits {p} degree {degree p} firstMiss {first} misses {missed} width {a.1.2-a.1.1}/{scale p}"
+
+open XorGrid in
+private def gridLoss (name : String) (p : ℕ) (a b : I) : IO Unit :=
+  printLoss name (XorGrid.report p a b)
+
+open XorGrid in
+private def gridTraining : IO Unit := do
+  let mut s := start
+  let mut a := realBatch s
+  let mut b := wordBatch s
+  for k in List.range 10000 do
+    IO.println s!"step {k+1} {degree wordBits} {wordBits}"
+    let traces := XorGrid.zip (XorGrid.trace wordBits) s.2 b.2
+    for i in List.finRange 7 do
+      printUpdate i (seven traces i)
+    s := (exactNext s.1 a.2,XorGrid.map (·.updated) traces)
+    if (k+1)%10 == 0 && !decide (s = checkpoint ((k+1)/10)) then
+      throw (IO.userError s!"checkpoint mismatch at {k+1}")
+    let c := realBatch s
+    let d := wordBatch s
+    gridLoss "decimal" realBits a.1 c.1
+    gridLoss "binary64" wordBits b.1 d.1
+    let ps := c.1 :: (List.finRange 7).map (seven s.1)
+    let bounds := ps.map fun i => s!"{i.1}/{scale realBits}:{i.2}/{scale realBits}"
+    IO.println (String.intercalate " " ("bounds" :: bounds))
+    a := c
+    b := d
+  gridLoss "decimal" realBits (realBatch start).1 a.1
+  gridLoss "binary64" wordBits (wordBatch start).1 b.1
+
 def main (args : List String) : IO Unit := do
+  if let ["survey10000",p] := args then
+    if let some bits := p.toNat? then return ← gridSurvey bits
   if args == ["survey"] then
     for (degree,bits) in [(19,88),(28,144),(32,160)] do
       survey degree bits
     return
+  if args == ["train", "10000"] then return ← gridTraining
   if args == ["train"] then return ← training 10
   if args == ["train", "100"] then return ← training 100
   if args == ["train", "1000"] then return ← training 1000
   if args == ["step"] then return ← step
   unless args == [] || args == ["batch"] do
-    throw (IO.userError "expected no arguments, batch, step, survey, train, train 100 or train 1000")
+    throw (IO.userError "expected no arguments, batch, step, survey, survey10000 BITS or train [100|1000|10000]")
   let p := SigmoidXorStep.initial
   for (name,params) in [("decimal",parameters),("binary64",p)] do
     if args == ["batch"] then

@@ -419,6 +419,120 @@ for end in 100 200 300 400 500 600 700 800 900 1000; do
 done
 ```
 
+## Ten thousand certified training steps
+
+Starting at the printed Figure 3 weights, [Lean proves](XorTenThousand.lean)
+strict descent at **all 10,000 updates** of both models. The reduction
+in summed loss lies strictly between **93.5034% and 93.5035%** on each
+path. At the end, each of the four examples has improved from its own
+starting loss and every prediction is within 0.034 of its target.
+
+| Completed updates | Exact-real loss | Loss at binary64 parameters |
+| ---: | ---: | ---: |
+| 0 | 0.026486062016063373 | 0.026486062016063370 |
+| 1,000 | 0.011372676741130049 | 0.011372676741130065 |
+| 5,000 | 0.003315905260404357 | 0.003315905260404351 |
+| 10,000 | 0.001720693195766565 | 0.001720693195766562 |
+
+These display values are rounded. For each path, `certified` and
+`cumulative` give the tightest finite binary64 intervals for every
+loss, every single-step decrease and the total decrease. The two losses
+differ by less than 5 × 10⁻¹⁷ at every state. At update 10,000 the
+stored model has the **lower** loss by between 2 × 10⁻¹⁸ and 4 × 10⁻¹⁸.
+The final exact-real loss interval has width below 10⁻³⁰ before
+conversion to binary64. This separates the effect of storing and
+updating rounded parameters from the uncertainty of the calculation.
+The result concerns this finite run at learning rate 1/2.
+
+The independent computation gives final predictions of 0.020526616,
+0.969388897, 0.969388897 and 0.033852107 for 00, 01, 10 and 11 on
+both paths to nine decimal places. The largest measured loss gap
+was 3.9491 × 10⁻¹⁷ at step 16. The largest final parameter difference
+was 4.67 × 10⁻¹⁵, versus a maximum final parameter interval width
+of 1.15 × 10⁻²⁸ on the exact-real path.
+
+### Precision and cost survey
+
+The [driver](experiments/sigmoid_xor/Main.lean) restarts the exact-real
+path at each precision. A miss means that at least one of the two
+losses or their difference failed the adjacent-word test. The driver
+stops at the first inconclusive descent comparison. Times below are
+elapsed seconds for individual survey processes launched concurrently
+on the development Mac, including Lean startup. They measure proposal
+and comparison costs for one path. Kernel replay is timed separately.
+
+| Fractional bits | Degree | First tightness miss | Misses | Final loss width | Seconds |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 160 | 12 | 1,017 | Stopped at 2,501 | — | 5.7 |
+| 320 | 21 | 8,077 | 1,016 | 3.06 × 10⁻²¹ | 28.3 |
+| 328 | 22 | 9,320 | 151 | 1.16 × 10⁻²³ | 29.8 |
+| 332 | 22 | 9,687 | 7 | 7.35 × 10⁻²⁵ | 29.7 |
+| 334 | 22 | 9,738 | 1 | 1.70 × 10⁻²⁵ | 29.6 |
+| 335 | 22 | 9,738 | 1 | 8.55 × 10⁻²⁶ | 29.5 |
+| 336 | 22 | None | 0 | 4.56 × 10⁻²⁶ | 29.7 |
+| 351 | 22 | None | 0 | 1.51 × 10⁻³⁰ | 29.7 |
+| 352 | 22 | None | 0 | 7.05 × 10⁻³¹ | 30.0 |
+| 384 | 24 | None | 0 | 1.54 × 10⁻⁴⁰ | 33.1 |
+
+At step 9,738 both losses passed at 335 bits. Subtracting the two
+intervals left the much smaller decrease straddling a binary64 value.
+One more fractional bit resolved it. The 352-bit interval places the
+decrease only about 0.000609 of a binary64 spacing above that value.
+This is an observed threshold for
+these trials. We used 352 bits to leave margin and certify the 10⁻³⁰
+width bound. Ordinary outward rounding sufficed without GIA refinement.
+
+### What the kernel checks
+
+* [Grid arithmetic](XorGridBounds.lean) stores integer endpoints in
+  units of 2⁻ᵖ. [The sigmoid proof](XorGridSigmoid.lean) uses the
+  existing exponential remainder theorem at argument z/65536, then
+  restores scale by four sixteenth powers. The last power is combined
+  with the sigmoid division. The grid rounds outwards throughout.
+* [Batch evaluation](XorGridBatch.lean) uses one interval for the two
+  direct weights and one for the two hidden weights. Each interval must
+  cover both coordinates independently. Inputs 01 and 10 share the
+  same interval evaluation and both contributions count in the sum.
+  The proof relates this calculation to the original seven derivatives.
+* The stored path uses 128 fractional bits and degree 12 to enclose
+  gradients at the decoded parameters. [Word checks](XorGridWords.lean)
+  verify exact grid membership, unique nearest rounding of each exact
+  batch derivative, exact halving and nearest-even subtraction. The
+  [transition theorem](XorGridStep.lean) covers all seven coordinates.
+  The independent check found subtraction ties at updates 77, 380,
+  1,450 and 2,836, with two coordinates tied at the last one.
+* [Checkpoint generation](XorGridBlocks.lean) proposes states every
+  ten steps. [Twenty groups](XorGridReplay.lean) check 50 blocks each
+  with `decide +kernel`. Each block checks all ten updates and compares
+  both resulting states to the next checkpoint. The induction starts
+  from the original model and the rounded initial words. No checkpoint
+  is accepted on the strength of the generator alone.
+
+The proof covers a single rounding of each batch derivative. A native
+sigmoid or accumulation with internal binary64 rounding would need
+separate guarantees. The host arithmetic tests exercise only the
+multiplication by 1/2 and the subtraction.
+
+### Replay cost
+
+With shared dependencies built, generating checkpoints took about
+46 seconds. Building the twenty groups and joining them in
+`lake build XorGridReplay` took 16 minutes 32 seconds elapsed and
+about 2.95 hours of aggregate CPU time on an 18-core Apple Silicon Mac.
+Lake ran 18 groups concurrently followed by the last two. With the
+replay and supporting lemmas built, `lake build XorTenThousand` took
+another 3.5 seconds.
+During parallel replay each worker reported about 3.4 GB resident
+including shared pages. To limit concurrent memory use, build the
+groups sequentially before building the theorem.
+
+```sh
+for end in $(seq 500 500 10000); do
+  lake build "XorRunTo${end}" || break
+done
+lake build XorTenThousand
+```
+
 ## Reproduce the checks
 
 ```sh
@@ -429,12 +543,17 @@ lake env lean tests/SigmoidStep.lean
 lake env lean tests/SigmoidTraining.lean
 lake env lean tests/XorHundred.lean
 lake env lean tests/XorThousand.lean
+lake env lean tests/XorTenThousand.lean
 lake env lean --run experiments/sigmoid_xor/Main.lean batch
 lake env lean --run experiments/sigmoid_xor/Main.lean step
 lake env lean --run experiments/sigmoid_xor/Main.lean train
 lake env lean --run experiments/sigmoid_xor/Main.lean train 100
 lake env lean --run experiments/sigmoid_xor/Main.lean train 1000
+lake env lean --run experiments/sigmoid_xor/Main.lean train 10000
 lake env lean --run experiments/sigmoid_xor/Main.lean survey
+for bits in 160 320 328 332 334 335 336 351 352 384; do
+  lake env lean --run experiments/sigmoid_xor/Main.lean survey10000 "$bits"
+done
 python3 -B experiments/sigmoid_xor/check.py
 ```
 
@@ -485,3 +604,11 @@ parameter box against the proposal used by Lean. The 100-digit Python
 check compares the common prefix, all 7,000 binary64 updates, the
 rational boxes and the loss words. `survey` reruns the three exact-real
 precision trials and prints the final widths as rational numbers.
+
+`train 10000` checks each ten-step checkpoint and prints the loss and
+parameter intervals as fractions with denominator 2³⁵². The header
+reports the degree and precision of the stored path. The independent
+Python check uses 130 decimal digits here because the first enclosures
+can be narrower than 100-digit reference error. It compares all
+70,000 coordinate updates and both paths' loss words, checks the
+1,000-step prefix and verifies the exact-real parameter and loss boxes.
