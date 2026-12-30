@@ -1,3 +1,7 @@
+import Binary64Even
+import XorHundredReal
+import XorHundredBinary
+import XorHundred
 import SigmoidIteration
 import SigmoidXorTraining
 import SigmoidStep
@@ -2321,6 +2325,18 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.SigmoidXorTraining.initial_rounding
 #audit_axioms GeneralizedIntervalArithmetic.SigmoidXorTraining.ten_decrease
 #audit_axioms GeneralizedIntervalArithmetic.SigmoidXorTraining.cumulative_tightest
+#audit_axioms GeneralizedIntervalArithmetic.Binary64Step.checkEven_sound
+#audit_axioms GeneralizedIntervalArithmetic.Binary64Step.verifyEven_sound
+#audit_axioms GeneralizedIntervalArithmetic.XorHundredReal.certified
+#audit_axioms GeneralizedIntervalArithmetic.XorHundredReal.cumulative
+#audit_axioms GeneralizedIntervalArithmetic.XorHundredBinary.count
+#audit_axioms GeneralizedIntervalArithmetic.XorHundredBinary.certified
+#audit_axioms GeneralizedIntervalArithmetic.XorHundredBinary.decrease
+#audit_axioms GeneralizedIntervalArithmetic.XorHundredBinary.tightest
+#audit_axioms GeneralizedIntervalArithmetic.XorHundred.transition
+#audit_axioms GeneralizedIntervalArithmetic.XorHundred.loss_gap
+#audit_axioms GeneralizedIntervalArithmetic.XorHundred.final_gap
+#audit_axioms GeneralizedIntervalArithmetic.XorHundred.relative_decrease
 #audit_axioms GeneralizedIntervalArithmetic.SigmoidStep.updateInterval_sound
 #audit_axioms GeneralizedIntervalArithmetic.SigmoidStep.boxStep_sound
 #audit_axioms GeneralizedIntervalArithmetic.SigmoidGradient.singleton_sound

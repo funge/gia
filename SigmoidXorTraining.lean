@@ -1,3 +1,4 @@
+import Binary64Even
 import SigmoidXorStep
 
 namespace GeneralizedIntervalArithmetic.SigmoidXorTraining
@@ -33,7 +34,7 @@ def check (s : State) (a : Record) : Bool :=
   let c := bounds a.1 (advance a) .objective
   a.2.1.length == 7 &&
     (List.finRange 7).all (fun i =>
-      Binary64Step.verify (value (s i)) (b (entry i)) (coordinate s a i)) &&
+      Binary64Step.verifyEven (value (s i)) (b (entry i)) (coordinate s a i)) &&
     decide (c.hi < (b .objective).lo) && checkLoss (b .objective) c a.2.2
 
 /-- The arithmetic is simultaneous, and the reported losses and decrease
@@ -43,7 +44,7 @@ def Valid (s : State) (a : Record) : Prop :=
   let q := real (params (advance a))
   let g := grad .sum X Y p
   HasFDerivAt L (SigmoidBackprop.pairing g) p ∧
-  (∀ i, Binary64Step.Valid (read p i) (read g i) (coordinate s a i) ∧
+  (∀ i, Binary64Step.ValidEven (read p i) (read g i) (coordinate s a i) ∧
     Binary64.real (s i) = some (read p i) ∧
     Binary64.real (advance a i) = some (read q i)) ∧
   loss (advance a) < loss s ∧ Tight a.2.2 (loss s) (loss (advance a))
@@ -67,7 +68,7 @@ theorem check_sound {s : State} {a : Record} (hc : check s a = true) : Valid s a
   have hg : (bounds a.1 s (entry i)).Contains (read (grad .sum X Y (real (params s))) i) := by
     have h := run_sound a.1.1 a.1.2 .sum (params s) SigmoidXorBatch.inBox targets (entry i)
     fin_cases i <;> exact h
-  have hv := Binary64Step.verify_sound _ hg (ok i (List.mem_finRange i))
+  have hv := Binary64Step.verifyEven_sound _ hg (ok i (List.mem_finRange i))
   rw [read_value] at hv
   exact ⟨hv,by rw [← read_value]; exact hv.1.1,by rw [← read_value]; exact hv.2.2.2.1⟩
 
