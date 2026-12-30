@@ -816,3 +816,12 @@ name = "SigmoidBatch"
 
 [[lean_lib]]
 name = "SigmoidXorBatch"
+
+[[lean_lib]]
+name = "SigmoidStep"
+
+[[lean_lib]]
+name = "Binary64Step"
+
+[[lean_lib]]
+name = "SigmoidXorStep"

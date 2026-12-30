@@ -21,6 +21,9 @@ of its predictions and all seven loss derivatives at the Boolean inputs.
 [Batch backpropagation](SIGMOID_BACKPROP.md#the-complete-xor-batch)
 certifies the summed and mean losses and gradients and proves the
 printed parameters are nonstationary.
+[A certified gradient step](SIGMOID_BACKPROP.md#one-certified-gradient-step)
+then proves that a simultaneous update at learning rate 1/2 decreases
+the summed loss in exact arithmetic and with binary64 parameter updates.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion
