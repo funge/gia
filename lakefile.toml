@@ -996,3 +996,78 @@ name = "XorGridStep"
 
 [[lean_lib]]
 name = "XorTenThousand"
+
+[[lean_lib]]
+name = "XorLongGrid"
+
+[[lean_lib]]
+name = "XorLongSeeds"
+
+[[lean_lib]]
+name = "XorLongReplay"
+
+[[lean_lib]]
+name = "XorLongSigmoid"
+
+[[lean_lib]]
+name = "XorLongBatch"
+
+[[lean_lib]]
+name = "XorLongStep"
+
+[[lean_lib]]
+name = "XorHundredThousand"
+
+[[lean_lib]]
+name = "XorLongPart1"
+
+[[lean_lib]]
+name = "XorLongPart2"
+
+[[lean_lib]]
+name = "XorLongPart3"
+
+[[lean_lib]]
+name = "XorLongPart4"
+
+[[lean_lib]]
+name = "XorLongPart5"
+
+[[lean_lib]]
+name = "XorLongPart6"
+
+[[lean_lib]]
+name = "XorLongPart7"
+
+[[lean_lib]]
+name = "XorLongPart8"
+
+[[lean_lib]]
+name = "XorLongPart9"
+
+[[lean_lib]]
+name = "XorLongPart10"
+
+[[lean_lib]]
+name = "XorLongPart11"
+
+[[lean_lib]]
+name = "XorLongPart12"
+
+[[lean_lib]]
+name = "XorLongPart13"
+
+[[lean_lib]]
+name = "XorLongPart14"
+
+[[lean_lib]]
+name = "XorLongPart15"
+
+[[lean_lib]]
+name = "XorLongPart16"
+
+[[lean_lib]]
+name = "XorLongPart17"
+
+[[lean_lib]]
+name = "XorLongPart18"

@@ -21,7 +21,7 @@ private theorem num_eq (a : ℤ) (d n : ℕ) (hd : 0 < d) :
     field_simp
     ring
 
-private theorem taylor (a : ℤ) (d n : ℕ) (hd : 0 < d) (u : Bool) :
+theorem taylor (a : ℤ) (d n : ℕ) (hd : 0 < d) (u : Bool) :
     let k := n+1
     let t := num a d n * d * k * k
     let r : ℤ := (a.natAbs : ℤ)^k * (k+1 : ℕ)
@@ -84,7 +84,7 @@ private theorem lift16 {u : Bool} {p : ℕ} {a : ℤ} {x : ℝ} (hx : 0 ≤ x)
   · exact pow_le_pow_left₀ (le_max_right _ _) (max_le h hx) _
   · exact pow_le_pow_left₀ hx (le_trans h (le_max_left _ _)) _
 
-private theorem raise {u : Bool} {p : ℕ} {a : ℤ} {x : ℝ} (hx : 0 ≤ x)
+theorem raise {u : Bool} {p : ℕ} {a : ℤ} {x : ℝ} (hx : 0 ≤ x)
     (h : Dir u (val p a) x) : Dir u (val p (pow16 p u a)) (x^16) := by
   apply (rounding _ _ _ _).trans
   rw [Int.cast_natCast,Nat.cast_pow (scale p),div_div]
@@ -96,7 +96,7 @@ private theorem mono {a b : ℝ} (ha : 0 ≤ a) (h : a ≤ b) : a/(1+a) ≤ b/(1
   apply (div_le_div_iff₀ (by positivity) (by positivity)).mpr
   linarith
 
-private theorem finish {u : Bool} {p : ℕ} {a : ℤ} {x : ℝ} (hx : 0 ≤ x)
+theorem finish {u : Bool} {p : ℕ} {a : ℤ} {x : ℝ} (hx : 0 ≤ x)
     (h : Dir u (val p a) x) :
     let t := a.toNat^16
     Dir u (val p (rnd u (t * scale p : ℕ) ((scale p)^16+t))) (x^16/(1+x^16)) := by

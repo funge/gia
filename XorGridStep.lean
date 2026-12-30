@@ -32,15 +32,19 @@ private theorem old_fits (h : check s = true) : fits s = true := by
   obtain ⟨⟨⟨⟨d,w⟩,b⟩,v⟩,c⟩ := h.1.1.1.1.1
   exact ⟨⟨⟨⟨d.1.1.1.1,w.1.1.1.1⟩,b.1.1.1.1⟩,v.1.1.1.1⟩,c.1.1.1.1⟩
 
-theorem storage (h : fits s = true) :
-    Covers wordBits (map (fun w => pt (coord wordBits w)) s.2) (stored s) := by
-  simp only [fits,map,all,Bool.and_eq_true] at h
+theorem storage_at {p : ℕ} (h : all (map (onGrid p) s.2) = true) :
+    Covers p (map (fun w => pt (coord p w)) s.2) (stored s) := by
+  simp only [map,all,Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨d,w⟩,b⟩,v⟩,c⟩ := h
   refine ⟨?_,?_,(grid_sound b).2,(grid_sound v).2,(grid_sound c).2⟩
   · intro i
     fin_cases i <;> exact (grid_sound d).2
   · intro i
     fin_cases i <;> exact (grid_sound w).2
+
+theorem storage (h : fits s = true) :
+    Covers wordBits (map (fun w => pt (coord wordBits w)) s.2) (stored s) :=
+  storage_at h
 
 -- Every word including the initial and final words is decoded as finite.
 theorem arithmetic (h : check s = true) (i : Fin 7) :
