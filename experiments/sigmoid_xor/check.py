@@ -154,13 +154,10 @@ def check_losses(row, name, old, new):
         assert D.from_float(lo) <= x <= D.from_float(hi), (name, lo, x, hi)
 
 
-def transition(lines, states, step, ties):
-    assert len(lines) == 9
-    stored = states["binary64"]
-    shifts = [(0, 0)] * 4
-    _, *grad = aggregate(stored, shifts, 1)
+def check_updates(lines, stored, grad, step, ties):
+    assert len(lines) == 7
     updated = []
-    for i, row in enumerate(lines[:7]):
+    for i, row in enumerate(lines):
         tag, index, *words = row.split()
         assert tag == "parameter" and int(index) == i
         p, g, half, result = map(decode, words)
@@ -176,7 +173,15 @@ def transition(lines, states, step, ties):
                 assert int(words[-1]) % 2 == 0
                 ties.append((step, i))
         updated.append(D.from_float(result))
+    return updated
 
+
+def transition(lines, states, step, ties):
+    assert len(lines) == 9
+    stored = states["binary64"]
+    shifts = [(0, 0)] * 4
+    _, *grad = aggregate(stored, shifts, 1)
+    updated = check_updates(lines[:7], stored, grad, step, ties)
     for name, row in zip(("decimal", "binary64"), lines[7:], strict=True):
         p = states[name]
         old, *grad = aggregate(p, shifts, 1)

@@ -1,3 +1,4 @@
+import XorLongSeeds
 import XorGridBlocks
 import XorGridStep
 import SigmoidBinary64
@@ -150,7 +151,90 @@ private def gridTraining : IO Unit := do
   gridLoss "decimal" realBits (realBatch start).1 a.1
   gridLoss "binary64" wordBits (wordBatch start).1 b.1
 
+-- Each entry is a proposal. XorLongReplay joins the eighteen segments
+-- by kernel reductions, independently of these runtime comparisons.
+open XorFast in
+private def seeds := #[seed0,seed1,seed2,seed3,seed4,seed5,seed6,seed7,seed8,
+  seed9,seed10,seed11,seed12,seed13,seed14,seed15,seed16,seed17,seed18]
+
+open XorGrid XorFast in
+private def longSegment (j : ℕ) : IO Unit := do
+  unless j < 18 do throw (IO.userError "segment index must be in 0..17")
+  let mut s := (seeds[j]?).getD XorFast.init
+  let mut a := rb s
+  let mut b := wb s
+  for k in List.range (if j == 17 then 4800 else 5600) do
+    let step := 5600*j+k+1
+    IO.println s!"step {step} {deg Q} {Q}"
+    let traces := XorGrid.zip (XorFast.trace Q) s.2 b.2
+    for i in List.finRange 7 do
+      printUpdate i (seven traces i)
+    s := (exactNext s.1 a.2,XorGrid.map (·.updated) traces)
+    let c := rb s
+    let d := wb s
+    gridLoss "decimal" Q (shrink a.1) (shrink c.1)
+    gridLoss "binary64" Q b.1 d.1
+    let intervals := c.1 :: (List.finRange 7).map (seven s.1)
+    let bounds := intervals.map fun i => s!"{i.1}:{i.2}"
+    IO.println (String.intercalate " " (s!"grid {P}" :: bounds))
+    a := c
+    b := d
+  unless s = (seeds[j+1]?).getD XorFast.init do throw (IO.userError s!"bad segment {j}")
+  if j == 17 then
+    gridLoss "decimal" Q (shrink (rb XorFast.init).1) (shrink a.1)
+    gridLoss "binary64" Q (wb XorFast.init).1 b.1
+
+open XorGrid XorFast in
+private def longSurvey (p : ℕ) : IO Unit := do
+  unless 144 ≤ p && p ≤ 704 do throw (IO.userError "expected 144..704 bits")
+  let mut m := XorGrid.initial p
+  let mut a := evalBatch p m
+  let mut first := "none"
+  let mut missed := 0
+  let div := (scale (p-Q) : ℤ)
+  let reportAt := fun x : I => (x.1 / div,-(-x.2 / div))
+  let startTime ← IO.monoMsNow
+  for k in List.range 100000 do
+    m := exactNext m a.2
+    let b := evalBatch p m
+    unless b.1.2 < a.1.1 do
+      IO.println s!"bits {p} firstMiss {first} firstDescentMiss {k+1}"
+      return
+    unless XorFast.losses Q (reportAt a.1) (reportAt b.1) do
+      if missed == 0 then first := toString (k+1)
+      missed := missed+1
+    a := b
+    if (k+1)%10000 == 0 then
+      let ms := (← IO.monoMsNow) - startTime
+      IO.println s!"step {k+1} bits {p} firstMiss {first} misses {missed} ms {ms} width {a.1.2-a.1.1}/{scale p}"
+      (← IO.getStdout).flush
+
+-- Recreate the proposal declarations by iterating from step zero.
+-- This takes no parameter values or words from the saved segments.
+open XorGrid XorFast in
+private def printSeeds : IO Unit := do
+  let mut state := XorFast.init
+  for j in List.range 18 do
+    for _ in List.range (if j == 17 then 4800 else 5600) do
+      state := adv state
+    let a := state.1
+    let b := state.2
+    let pairs := [a.d,a.w,a.b,a.v,a.c].map fun x => s!"({x.1},\n     {x.2})"
+    let ws := [b.d,b.w,b.b,b.v,b.c].map toString
+    IO.println s!"\ndef seed{j+1} : State :="
+    IO.println ("  (⟨" ++ String.intercalate ",\n    " pairs ++ "⟩,")
+    IO.println ("   ⟨" ++ String.intercalate "," ws ++ "⟩)")
+    (← IO.getStdout).flush
+
 def main (args : List String) : IO Unit := do
+  if args == ["seeds100000"] then return ← printSeeds
+  if let ["survey100000",p] := args then
+    if let some bits := p.toNat? then return ← longSurvey bits
+  if args == ["train","100000"] then
+    for j in List.range 18 do longSegment j
+    return
+  if let ["train","100000",partIndex] := args then
+    if let some j := partIndex.toNat? then return ← longSegment j
   if let ["survey10000",p] := args then
     if let some bits := p.toNat? then return ← gridSurvey bits
   if args == ["survey"] then
@@ -163,7 +247,7 @@ def main (args : List String) : IO Unit := do
   if args == ["train", "1000"] then return ← training 1000
   if args == ["step"] then return ← step
   unless args == [] || args == ["batch"] do
-    throw (IO.userError "expected no arguments, batch, step, survey, survey10000 BITS or train [100|1000|10000]")
+    throw (IO.userError "expected no arguments, batch, step, survey, survey10000 BITS, survey100000 BITS, seeds100000 or train [100|1000|10000|100000 [SEGMENT]]")
   let p := SigmoidXorStep.initial
   for (name,params) in [("decimal",parameters),("binary64",p)] do
     if args == ["batch"] then

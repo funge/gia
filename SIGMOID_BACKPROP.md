@@ -533,6 +533,161 @@ done
 lake build XorTenThousand
 ```
 
+## One hundred thousand certified training steps
+
+[The theorem](XorHundredThousand.lean) starts from the same Figure 3
+decimals and the same four training examples. Both models use simultaneous
+updates at learning rate 1/2 on the summed half-squared loss. On each path,
+**all 100,000 steps strictly decrease the loss**. The total reduction lies
+between **99.3553% and 99.3554%** of that path's initial loss.
+
+| Completed updates | Exact-real loss | Loss at binary64 parameters |
+| ---: | ---: | ---: |
+| 0 | 0.026486062016063373 | 0.026486062016063370 |
+| 10,000 | 0.001720693195766565 | 0.001720693195766562 |
+| 50,000 | 0.000344402956071683 | 0.000344402956071696 |
+| 100,000 | 0.000170752524005560 | 0.000170752524005569 |
+
+The table rounds for display. Lean proves that the reported binary64
+intervals for every loss and every decrease, including the cumulative
+decrease, are the tightest possible. The loss gap stays below 5 × 10⁻¹⁷
+in absolute value at all 100,001 states. After 100,000 updates the
+stored model's loss exceeds the exact-real loss by between 9 × 10⁻¹⁸
+and 10⁻¹⁷. The sign has changed again since step 10,000.
+
+On both paths the final loss on each example is below its own starting
+loss. Each output is within **0.011** of the target. The numerical
+predictions for 00, 01, 10 and 11 are approximately 0.006462583,
+0.990354072, 0.990354072 and 0.010660779 on both paths.
+
+### Precision limits
+
+With the previous 352-bit grid and degree 22, the first tightness miss
+occurred at step 12,214. The descent comparison became inconclusive at
+23,794. These are limits of that interval calculation. The higher
+precision proof establishes descent at both steps.
+
+The following [Lean survey](experiments/sigmoid_xor/Main.lean) restarts
+from the printed decimals for each trial using the new sigmoid bounds
+at degree 23. All three runs established descent by interval comparison
+at every step. A miss counts any step where a loss or the decrease
+failed the adjacent-word test. The width is measured before reducing
+the loss to the reporting grid.
+
+| Fractional bits | First miss | Misses | Final loss width | CPU seconds |
+| ---: | ---: | ---: | ---: | ---: |
+| 512 | 55,857 | 36,168 | 1.10 × 10⁻¹³ | 181 |
+| 544 | 82,872 | 9,099 | 2.53 × 10⁻²³ | 192 |
+| 576 | None | 0 | 6.66 × 10⁻³³ | 201 |
+
+CPU times include startup for one exact-real survey process. The runs
+took roughly five minutes each while sharing the machine with the proof.
+The 576-bit choice gives a **proved final width below 10⁻³²**. It leaves
+a margin without requiring a minimal-precision claim or GIA refinement.
+Only loss reporting uses the coarser 144-bit grid. The next exact-real
+parameter box always comes from the full 576-bit calculation. The stored
+path starts each step at the decoded parameters and uses 144 fractional
+bits with degree 5.
+
+### Accelerating kernel replay
+
+* [The grid](XorLongGrid.lean) evaluates the exponential of the absolute
+  argument divided by 2³². Eight sixteenth powers restore the scale.
+  [The proof](XorLongSigmoid.lean) uses the previous Taylor remainder
+  bound and the identity σ(−x) = 1 − σ(x), reversing rounding direction
+  for the complement. This lets natural-number arithmetic handle the
+  large powers. [The batch argument](XorGridBatch.lean) now applies to
+  either sigmoid enclosure.
+* [The decoder proof](XorLongBatch.lean) verifies that computing the
+  unsigned magnitude in natural numbers before applying the sign
+  agrees with the existing word decoder. It also proves equivalence
+  of the optimized rounding and tightness checks. The [step proof](XorLongStep.lean)
+  still requires exact grid membership, unique nearest rounding of each
+  exact derivative, exact scaling by 1/2 and nearest-even subtraction.
+* Each ten-step block passes its state directly into the next check.
+  The previous verifier expressed each state as a walk from the start
+  of the block. The [benchmark](experiments/sigmoid_xor/benchmark.py)
+  checks the same first 30 updates with each implementation, including
+  the links between blocks.
+
+| Kernel benchmark | CPU seconds |
+| --- | ---: |
+| Common imports and proposal generation alone | 2.88 |
+| Previous verifier, 352 and 128 bits | 41.32 |
+| Carry state, same arithmetic and precision | 23.08 |
+| Carry state and optimized arithmetic, 576 and 144 bits | 13.39 |
+
+Each total includes the common costs. This sample measured about a
+threefold speedup even at higher precision. The final comparison changes
+both the arithmetic and the precision, so it cannot establish a speedup
+for any single arithmetic operation.
+
+### Linking the full run
+
+The [saved states](XorLongSeeds.lean) let Lake start 18 verification
+jobs independently. Seventeen cover 5,600 updates each and the last
+covers 4,800. Within each job, `eval%` proposes intermediate checkpoints
+and `decide +kernel` checks ten steps per block. A block must end at the
+next checkpoint in **both** the exact parameter intervals and all stored
+words. [The linking proof](XorLongReplay.lean) joins all 10,000 blocks,
+starting at the original parameters. The theorem `uninterrupted` would
+fail if a proposed restart did not agree with its predecessor.
+
+On the 18-core development Mac, building the 18 segments from the
+saved proposals with shared dependencies already built took 38 minutes
+5 seconds elapsed and 9.11 aggregate CPU hours. This includes generating
+the intermediate tables. Joining the proofs and building the final
+theorem took another 8.5 seconds. The segment object files occupied
+about 388 MiB. Workers sampled during replay reported roughly 2.7 GB
+resident apiece, including shared pages.
+
+The measured cost was about 0.328 CPU seconds per paired update, versus
+1.06 for the earlier 10,000-step replay. The machines were also running
+other checks, so elapsed times depend on contention. Regenerating the
+saved proposals separately took 261 CPU seconds and reproduced the
+checked-in declarations byte for byte.
+
+The [independent 200-digit check](experiments/sigmoid_xor/check_long.py)
+runs both reference models from step zero without restarting. It checks
+the loss intervals, the real parameter boxes and all 700,000 coordinate
+updates. The largest observed loss gap was 3.95 × 10⁻¹⁷ at update 16.
+The largest final parameter difference was 2.02 × 10⁻¹³, while the
+widest final exact-real parameter interval measured 1.07 × 10⁻²⁹.
+The five exact subtraction ties occurred at steps 77, 380, 1,450
+and 2,836, with two at the last step. The [regression](tests/XorHundredThousand.lean)
+also compares the shared 10,000-step result and rejects a change to
+either half of a checkpoint.
+
+This finite result says nothing about convergence beyond the horizon.
+The stored path rounds each exact batch derivative once. Host tests cover
+multiplication and subtraction. Native sigmoid and gradient accumulation
+with internal rounding would need separate arithmetic contracts.
+
+### Reproducing the longer experiment
+
+```sh
+lake build XorHundredThousand
+lake env lean tests/XorHundredThousand.lean
+for bits in 512 544 576; do
+  lake env lean --run experiments/sigmoid_xor/Main.lean survey100000 "$bits"
+done
+python3 -B experiments/sigmoid_xor/benchmark.py
+python3 -B experiments/sigmoid_xor/check_long.py
+```
+
+The driver accepts `train 100000` for a full trace or `train 100000 j`
+for segment j in 0 through 17. The `grid 576` rows contain integer
+endpoint pairs with common denominator 2⁵⁷⁶, in loss and parameter order.
+`seeds100000` regenerates the 18 proposed state declarations directly
+from the initial state. The segments can also be built one at a time
+to reduce concurrent memory use.
+
+```sh
+for j in $(seq 1 18); do
+  lake build "XorLongPart${j}" || break
+done
+```
+
 ## Reproduce the checks
 
 ```sh

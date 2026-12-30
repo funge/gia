@@ -30,23 +30,43 @@ private theorem linear {b w : I} {c : ℝ} {v : Fin 2 → ℝ}
 
 private def labels (p : ℕ) : Fin 4 → ℤ := ![0,scale p,scale p,0]
 
-private def sample (p : ℕ) (m : Five I) (i : Fin 4) :=
-  row p m.v (lin m.b m.w i) (lin m.c m.d i) (labels p i)
+-- Keep the batch argument independent of how sigmoid bounds are computed.
+def rowWith (σ : I → I) (p : ℕ) (v h o : I) (t : ℤ) : Row :=
+  let a := σ h
+  let y := σ (add o (mul p v a))
+  let e := sub y (pt t)
+  let δ := mul p e (slope p y)
+  ⟨half (mul p e e),δ,mul p (mul p δ v) (slope p a),mul p δ a⟩
+
+def batchWith (σ : I → I) (p : ℕ) (m : Five I) : I × Five I :=
+  let r := rowWith σ p m.v m.b m.c 0
+  let s := rowWith σ p m.v (add m.b m.w) (add m.c m.d) (scale p)
+  let t := rowWith σ p m.v (add (add m.b m.w) m.w) (add (add m.c m.d) m.d) 0
+  (total r.loss s.loss t.loss,
+    ⟨add s.delta t.delta,add s.hidden t.hidden,total r.hidden s.hidden t.hidden,
+     total r.readout s.readout t.readout,total r.delta s.delta t.delta⟩)
+
+variable (σ : I → I)
+variable (hsig : ∀ {a : I} {x : ℝ}, Enc p a x → Enc p (σ a) (LogisticModelInference.sigmoid x))
+
+def sampleWith (p : ℕ) (m : Five I) (i : Fin 4) :=
+  rowWith σ p m.v (lin m.b m.w i) (lin m.c m.d i) (labels p i)
 
 private theorem slope_sound {a : I} {x : ℝ} (ha : Enc p a x) :
     Enc p (slope p a) (SigmoidBackprop.slope x) := times ha (minus (one p) ha)
 
-private theorem sample_sound (h : Covers p m q) (i : Fin 4) :
-    let r := sample p m i
+include hsig in
+theorem sample_sound (h : Covers p m q) (i : Fin 4) :
+    let r := sampleWith σ p m i
     let g := gradient q (X i) (Y i)
     Enc p r.loss (loss (X i) (Y i) q) ∧ Enc p r.delta g.2.2.2.2 ∧
     Enc p r.hidden (g.2.2.1 0) ∧ Enc p r.readout (g.2.2.2.1 0) := by
   obtain ⟨hd,hw,hb,hv,hc⟩ := h
-  have ha : Enc p (sig p (lin m.b m.w i)) (hidden q (X i) 0) :=
-    activate (linear hb hw i)
-  have hy : Enc p (sig p (add (lin m.c m.d i) (mul p m.v (sig p (lin m.b m.w i)))))
+  have ha : Enc p (σ (lin m.b m.w i)) (hidden q (X i) 0) :=
+    hsig (linear hb hw i)
+  have hy : Enc p (σ (add (lin m.c m.d i) (mul p m.v (σ (lin m.b m.w i)))))
       (predict q (X i)) := by
-    apply activate
+    apply hsig
     convert plus (linear hc hd i) (times hv ha) using 1
     simp [SigmoidBackprop.logit,IntervalDotProduct.dot,Fin.sum_univ_one]
     ring
@@ -58,10 +78,10 @@ private theorem sample_sound (h : Covers p m q) (i : Fin 4) :
   rw [loss,pow_two]
   exact halve (times he he)
 
-def exampleLoss (p : ℕ) (m : Five I) (i : Fin 4) := (sample p m i).loss
+def exampleLoss (p : ℕ) (m : Five I) (i : Fin 4) := (sampleWith (sig p) p m i).loss
 
 theorem example_sound (h : Covers p m q) (i : Fin 4) :
-    Enc p (exampleLoss p m i) (loss (X i) (Y i) q) := (sample_sound h i).1
+    Enc p (exampleLoss p m i) (loss (X i) (Y i) q) := (sample_sound (sig p) activate h i).1
 
 private theorem summed {r s t : I} {x y z w : ℝ}
     (hr : Enc p r x) (hs : Enc p s y) (hs' : Enc p s z) (ht : Enc p t w) :
@@ -70,12 +90,13 @@ private theorem summed {r s t : I} {x y z w : ℝ}
   exact plus (plus hr hs) (plus hs' ht)
 
 set_option maxHeartbeats 1200000 in
-theorem batch_sound (h : Covers p m q) :
-    Enc p (batch p m).1 (L q) ∧ Covers p (batch p m).2 (grad .sum X Y q) := by
-  have a := sample_sound h 0
-  have b := sample_sound h 1
-  have c := sample_sound h 2
-  have d := sample_sound h 3
+include hsig in
+theorem batchWith_sound (h : Covers p m q) :
+    Enc p (batchWith σ p m).1 (L q) ∧ Covers p (batchWith σ p m).2 (grad .sum X Y q) := by
+  have a := sample_sound σ hsig h 0
+  have b := sample_sound σ hsig h 1
+  have c := sample_sound σ hsig h 2
+  have d := sample_sound σ hsig h 3
   simp only [L,SigmoidBatch.objective,grad,SigmoidBatch.factor,Rat.cast_one,one_smul,
     one_mul,Fin.sum_univ_four,Covers,Prod.fst_add,Prod.snd_add,Pi.add_apply]
   refine ⟨summed a.1 b.1 c.1 d.1,?_,?_,summed a.2.2.1 b.2.2.1 c.2.2.1 d.2.2.1,
@@ -88,6 +109,10 @@ theorem batch_sound (h : Covers p m q) :
     fin_cases i <;> simp [gradient,X,bits]
     · exact plus c.2.2.1 d.2.2.1
     · exact plus b.2.2.1 d.2.2.1
+
+theorem batch_sound (h : Covers p m q) :
+    Enc p (batch p m).1 (L q) ∧ Covers p (batch p m).2 (grad .sum X Y q) :=
+  batchWith_sound (sig p) activate h
 
 theorem advance_sound (h : Covers p m q) :
     Covers p (exactNext m (batch p m).2) (SigmoidStep.step (1/2) .sum X Y q) := by
