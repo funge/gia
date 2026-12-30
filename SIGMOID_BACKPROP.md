@@ -190,6 +190,60 @@ the whole batch matters. Both updates lower the losses for 00, 01 and
   binary64 intervals for the table entries. The decrease uses the
   difference of the high-precision enclosures before binary64 conversion.
 
+## Ten certified training steps
+
+Keep the four training examples, the summed half-squared error and the
+learning rate 1/2 fixed. Recompute the whole batch gradient at each new
+model before updating the seven parameters simultaneously.
+
+**Lean proves strict loss reduction at every step on both paths.**
+The table shows selected losses rounded for display. On each path,
+the kernel checks the tightest finite binary64 enclosures of all eleven
+losses, all ten individual decreases and the cumulative decrease.
+
+| Completed updates | Exact-real loss | Loss at binary64 parameters |
+| ---: | ---: | ---: |
+| 0 | 0.026486062016063373 | 0.026486062016063370 |
+| 1 | 0.026411364301378191 | 0.026411364301378186 |
+| 2 | 0.026339695543453476 | 0.026339695543453468 |
+| 5 | 0.026140242766519329 | 0.026140242766519329 |
+| 10 | 0.025847772954355497 | 0.025847772954355468 |
+| Total decrease | 0.00063828906170787639 | 0.00063828906170790271 |
+
+Both runs reduce the loss by about **2.41%**. On the binary64 path the
+prediction for 11 rises from 0.109074060 to 0.113741837, moving away
+from its target of zero. The other three predictions move closer to
+their targets. The [individual example check](tests/SigmoidStep.lean)
+tracks the direction of each loss change across the ten updates.
+
+### How the two proofs work
+
+* [SigmoidIteration](SigmoidIteration.lean) starts at the printed
+  rationals. `enclose_sound` propagates parameter boxes through an
+  arbitrary number of exact-real updates for any finite widths and
+  batch. It stores the interval coordinates in vectors between steps.
+  `view_store` proves that this preserves the bounds. The ten-step
+  XOR proof uses degree 19 and 88 fractional bits. The mathematical
+  weights undergo no intermediate rounding.
+* [SigmoidXorTraining](SigmoidXorTraining.lean) starts with the
+  certified binary64 words from the single update. Each record contains
+  the rounded gradients, exact halves, new parameters, precision and
+  loss certificates. The old words come directly from the preceding
+  state. Each gradient is evaluated at that stored model and rounded
+  once. The proof covers the exact objective at the stored parameters.
+  Rounding every intermediate sigmoid and sum would require a separate
+  analysis.
+* `train_sound` proves that any successful run of the binary64 XOR loop
+  has the requested length and satisfies the arithmetic and descent
+  conditions at every link. A failed check retries the same old state
+  at the next precision. Exhaustion returns `none`. All ten steps here
+  pass at degree 17 and 72 fractional bits. The fallback settings are
+  (19, 88) and (24, 112). A regression starts at (3, 10) to exercise
+  the retry path.
+* Both `certified_ten` theorems use candidate numerals and independent
+  kernel checks. The ten-step results do not establish convergence or
+  guarantee that the same rate or precision will suffice indefinitely.
+
 ## Reproduce the checks
 
 ```sh
@@ -197,8 +251,10 @@ lake build
 lake env lean tests/SigmoidBackprop.lean
 lake env lean tests/SigmoidBatch.lean
 lake env lean tests/SigmoidStep.lean
+lake env lean tests/SigmoidTraining.lean
 lake env lean --run experiments/sigmoid_xor/Main.lean batch
 lake env lean --run experiments/sigmoid_xor/Main.lean step
+lake env lean --run experiments/sigmoid_xor/Main.lean train
 python3 -B experiments/sigmoid_xor/check.py
 ```
 
@@ -229,3 +285,11 @@ the lower and upper words for the initial loss, updated loss and
 decrease. The independent Decimal check also recomputes the updates
 and the direction of change for each example. These runtime checks
 are separate from the kernel proofs.
+
+The training driver recomputes the ten binary64 records and compares
+them with the certified sequence. Each step prints its number, degree
+and fractional bits followed by the same rows as the single-step
+driver. The final two rows compare step zero with step ten. The
+independent 100-digit calculation starts both runs from the published
+values, checks continuity and all 70 binary64 updates, then checks
+the tight intervals and the individual error changes.

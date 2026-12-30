@@ -147,9 +147,16 @@ def check_batch(lines, points):
     print("Passed 32 tight batch intervals, 28 finite differences and 32 box intervals (256 corners each).")
 
 
-def check_step(lines):
+def check_losses(row, name, old, new):
+    label, *words = row.split()
+    assert label == name and new < old
+    for x, (lo, hi) in zip((old, new, old-new), intervals(words, True, 3), strict=True):
+        assert D.from_float(lo) <= x <= D.from_float(hi), (name, lo, x, hi)
+
+
+def transition(lines, states):
     assert len(lines) == 9
-    stored = parameters("binary64")
+    stored = states["binary64"]
     shifts = [(0, 0)] * 4
     _, *grad = aggregate(stored, shifts, 1)
     updated = []
@@ -163,24 +170,45 @@ def check_step(lines):
         updated.append(D.from_float(result))
 
     for name, row in zip(("decimal", "binary64"), lines[7:], strict=True):
-        label, *words = row.split()
-        assert label == name
-        p = parameters(name)
+        p = states[name]
         old, *grad = aggregate(p, shifts, 1)
         q = ([v-d/2 for v, d in zip(p, grad, strict=True)]
              if name == "decimal" else updated)
         new = aggregate(q, shifts, 1)[0]
-        assert new < old
-        for x, (lo, hi) in zip((old, new, old-new), intervals(words, True, 3), strict=True):
-            assert D.from_float(lo) <= x <= D.from_float(hi)
+        check_losses(row, name, old, new)
         for pair in PAIRS:
             u, v = map(D, pair)
             t = D(u != v)
             before = abs(values(p, u, v, t)[0]-t)
             after = abs(values(q, u, v, t)[0]-t)
             assert (after > before if pair == "11" else after < before)
-        print(f"{name} step   loss {old:.18f} -> {new:.18f}   decrease {old-new:.20f}")
-    print("Passed 7 binary64 update traces and 6 tight loss and decrease intervals.")
+        states[name] = q
+
+
+def training_loss(p):
+    return aggregate(p, [(0, 0)]*4, 1)[0]
+
+
+def check_training(lines):
+    assert len(lines) == 102
+    names = ("decimal", "binary64")
+    states = {name: parameters(name) for name in names}
+    print("Step   Exact-real loss        Binary64 model loss    Degree   Bits")
+    for i in range(10):
+        header, *data = lines[10*i:10*i+10]
+        tag, index, degree, bits = header.split()
+        assert tag == "step" and int(index) == i+1
+        transition(data, states)
+        a, b = [training_loss(states[name]) for name in names]
+        print(f"{i+1:4}   {a:.18f}   {b:.18f}   {degree:>6}   {bits:>4}")
+    for name, row in zip(names, lines[-2:], strict=True):
+        old = training_loss(parameters(name))
+        new = training_loss(states[name])
+        check_losses(row, name, old, new)
+        print(f"{name} loss decrease {old-new:.20f} ({100*(old-new)/old:.9f}%)")
+        pred = [values(states[name], D(u), D(v), D(u != v))[0] for u, v in PAIRS]
+        print("Predictions", *(f"{y:.9f}" for y in pred))
+    print("Passed 70 binary64 updates, both trajectories and all cumulative intervals.")
 
 
 if __name__ == "__main__":
@@ -189,4 +217,7 @@ if __name__ == "__main__":
         context.prec = 100
         points = check(subprocess.check_output(cmd, cwd=ROOT, text=True).splitlines())
         check_batch(subprocess.check_output([*cmd, "batch"], cwd=ROOT, text=True).splitlines(), points)
-        check_step(subprocess.check_output([*cmd, "step"], cwd=ROOT, text=True).splitlines())
+        one = subprocess.check_output([*cmd, "step"], cwd=ROOT, text=True).splitlines()
+        training = subprocess.check_output([*cmd, "train"], cwd=ROOT, text=True).splitlines()
+        assert training[1:10] == one
+        check_training(training)

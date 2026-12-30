@@ -1,5 +1,6 @@
 import SigmoidBinary64
-import SigmoidXorStep
+import SigmoidXorTraining
+import SigmoidIteration
 
 open GeneralizedIntervalArithmetic SigmoidBinary64 SigmoidXor
 
@@ -26,26 +27,47 @@ private def printLoss (name : String) (w : SigmoidXorStep.LossWords) : IO Unit :
 
 -- The proof checks the word trace. This separately exercises Float
 -- multiplication and subtraction on the machine running the example.
+private def printUpdate (i : Fin 7) (t : Binary64Step.Trace) : IO Unit := do
+  let p := Float.ofBits (UInt64.ofNat t.initial)
+  let g := Float.ofBits (UInt64.ofNat t.gradient)
+  let scaled := 0.5 * g
+  let result := p - scaled
+  unless scaled.toBits.toNat == t.scaled && result.toBits.toNat == t.updated do
+    throw (IO.userError s!"native update mismatch at {i}")
+  IO.println s!"parameter {i} {t.initial} {t.gradient} {t.scaled} {t.updated}"
+
 private def step : IO Unit := do
   let f := SigmoidXorStep.propose 24 112
   for i in List.finRange 7 do
     let t := f i
     unless t == SigmoidXorStep.trace i do
       throw (IO.userError s!"proposal mismatch at {i}")
-    let p := Float.ofBits (UInt64.ofNat t.initial)
-    let g := Float.ofBits (UInt64.ofNat t.gradient)
-    let scaled := 0.5 * g
-    let result := p - scaled
-    unless scaled.toBits.toNat == t.scaled && result.toBits.toNat == t.updated do
-      throw (IO.userError s!"native update mismatch at {i}")
-    IO.println s!"parameter {i} {t.initial} {t.gradient} {t.scaled} {t.updated}"
+    printUpdate i t
   printLoss "decimal" SigmoidXorStep.exactWords
   printLoss "binary64" SigmoidXorStep.binaryWords
 
+open SigmoidXorTraining in
+private def training : IO Unit := do
+  let some records := train schedule 10 start
+    | throw (IO.userError "could not certify ten updates at the configured precisions")
+  unless records == ten do
+    throw (IO.userError "training differs from the kernel-checked trajectory")
+  let mut state := start
+  for (a,k) in records.zipIdx do
+    IO.println s!"step {k+1} {a.1.1} {a.1.2}"
+    for i in List.finRange 7 do
+      printUpdate i (coordinate state a i)
+    printLoss "decimal" (SigmoidIteration.words k)
+    printLoss "binary64" a.2.2
+    state := advance a
+  printLoss "decimal" (SigmoidIteration.words 10)
+  printLoss "binary64" cumulative
+
 def main (args : List String) : IO Unit := do
+  if args == ["train"] then return ← training
   if args == ["step"] then return ← step
   unless args == [] || args == ["batch"] do
-    throw (IO.userError "expected no arguments, batch or step")
+    throw (IO.userError "expected no arguments, batch, step or train")
   let p := SigmoidXorStep.initial
   for (name,params) in [("decimal",parameters),("binary64",p)] do
     if args == ["batch"] then

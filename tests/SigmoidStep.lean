@@ -1,3 +1,5 @@
+import SigmoidIteration
+import SigmoidXorTraining
 import SigmoidXorStep
 import AuditPolicy
 
@@ -86,6 +88,46 @@ theorem individual (i : Fin 4) :
   exact ⟨movement (predicted_sound _ i)
     (SigmoidStep.prediction_sound 8 32 exact_parameters (SigmoidXorBatch.inBox i)) h.1,
     movement (predicted_sound _ i) (predicted_sound _ i) h.2⟩
+
+-- Use the actual state after the first k records. The other path
+-- encloses the exact weights after k unrounded mathematical steps.
+private def stored (k : ℕ) :=
+  SigmoidXorTraining.finish SigmoidXorTraining.start (SigmoidXorTraining.ten.take k)
+
+private def forecast (k : ℕ) (i : Fin 4) :=
+  SigmoidStep.prediction 8 32 (SigmoidIteration.box k).view (inputs i)
+
+private def direction (i : Fin 4) (a b : QInterval) : Bool :=
+  if i = 3 then decide ((errorBound i a).hi < (errorBound i b).lo)
+  else decide ((errorBound i b).hi < (errorBound i a).lo)
+
+private theorem direction_sound {i : Fin 4} {a b : QInterval} (h : direction i a b = true) :
+    moved i a b := by
+  by_cases hi : i = 3 <;> simpa [moved,direction,hi] using h
+
+set_option maxRecDepth 8000 in
+set_option maxHeartbeats 6000000 in
+private theorem all_steps :
+    (List.range 10).all (fun k => (List.finRange 4).all fun i =>
+      direction i (forecast k i) (forecast (k+1) i) &&
+      direction i (predicted (SigmoidXorTraining.params (stored k)) i)
+        (predicted (SigmoidXorTraining.params (stored (k+1))) i)) = true := by
+  decide +kernel
+
+theorem individual_ten (k : ℕ) (hk : k < 10) (i : Fin 4) :
+    let change := fun p q => if i = 3 then loss (X i) (Y i) p < loss (X i) (Y i) q
+      else loss (X i) (Y i) q < loss (X i) (Y i) p
+    let binary := fun j => real (SigmoidXorTraining.params (stored j))
+    change (SigmoidIteration.model k) (SigmoidIteration.model (k+1)) ∧
+      change (binary k) (binary (k+1)) := by
+  have pair := List.all_eq_true.mp (List.all_eq_true.mp all_steps k (List.mem_range.mpr hk))
+    i (List.mem_finRange i)
+  simp only [Bool.and_eq_true] at pair
+  obtain ⟨ha,hb⟩ := pair
+  have hf := fun j => SigmoidStep.prediction_sound 8 32 (SigmoidIteration.model_enclosed j)
+    (SigmoidXorBatch.inBox i)
+  exact ⟨movement (hf k) (hf (k+1)) (direction_sound ha),
+    movement (predicted_sound _ i) (predicted_sound _ i) (direction_sound hb)⟩
 
 end GeneralizedIntervalArithmetic.SigmoidStepChecks
 

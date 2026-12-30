@@ -86,21 +86,21 @@ theorem total_sound {b : Fin k → QInterval} {x : Fin k → ℝ} (hx : InBox b 
 
 /-- Cache one forward and backward pass per example. Accumulate the
 rational intervals before the final conversion to binary64. -/
-def run (degree bits : ℕ) (r : Reduction k) (p : Params ℚ n h)
+def runBox (degree bits : ℕ) (r : Reduction k) (p : Params QInterval n h)
     (X : Fin k → Fin n → QInterval) (t : Fin k → ℚ) : Entry n h → QInterval :=
-  let rows := Vector.ofFn fun i => SigmoidGradient.run degree bits p (X i) (t i)
+  let rows := Vector.ofFn fun i => SigmoidGradient.runBox degree bits p (X i) (t i)
   fun q => (QInterval.point (factor r)).mul (total fun i =>
     select (lossBounds rows[i].prediction (t i)) rows[i].grad q)
 
-private theorem row_sound (degree bits : ℕ) (p : Params ℚ n h)
+private theorem row_sound (degree bits : ℕ) {p : Params QInterval n h} {θ : Params ℝ n h}
+    (hp : SigmoidGradient.Contains p θ)
     {X : Fin n → QInterval} {x : Fin n → ℝ} (hx : InBox X x) (t : ℚ) (q : Entry n h) :
-    let row := SigmoidGradient.run degree bits p X t
-    let θ := SigmoidGradient.real p
+    let row := SigmoidGradient.runBox degree bits p X t
     (select (lossBounds row.prediction t) row.grad q).Contains
       (select (loss x t θ) (gradient θ x t) q) := by
-  intro row θ
-  obtain ⟨hy,d,w,b,v,c⟩ := SigmoidGradient.run_sound degree bits p hx t
-  cases q <;> simp only [select,loss,row,θ]
+  intro row
+  obtain ⟨hy,d,w,b,v,c⟩ := SigmoidGradient.runBox_sound degree bits hp hx t
+  cases q <;> simp only [select,loss,row]
   · exact loss_sound hy t
   · exact d _
   · exact w _ _
@@ -111,13 +111,13 @@ private theorem row_sound (degree bits : ℕ) (p : Params ℚ n h)
 private theorem get {α : Type} (f : Fin k → α) (i : Fin k) : (Vector.ofFn f)[i] = f i :=
   Vector.getElem_ofFn i.isLt
 
-theorem run_sound (degree bits : ℕ) (r : Reduction k) (p : Params ℚ n h)
+theorem runBox_sound (degree bits : ℕ) (r : Reduction k) {p : Params QInterval n h} {θ : Params ℝ n h}
+    (hp : SigmoidGradient.Contains p θ)
     {X : Fin k → Fin n → QInterval} {x : Fin k → Fin n → ℝ} (hx : ∀ i, InBox (X i) (x i))
     (t : Fin k → ℚ) (q : Entry n h) :
-    let θ := SigmoidGradient.real p
     let y := fun i => (t i : ℝ)
-    (run degree bits r p X t q).Contains (select (objective r x y θ) (grad r x y θ) q) := by
-  intro θ y
+    (runBox degree bits r p X t q).Contains (select (objective r x y θ) (grad r x y θ) q) := by
+  intro y
   have eq : select (objective r x y θ) (grad r x y θ) q =
       (factor r : ℝ) * ∑ i, select (loss (x i) (y i) θ) (gradient θ (x i) (y i)) q := by
     cases q <;> simp [select,objective,grad,Prod.fst_sum,Prod.snd_sum,Finset.sum_apply]
@@ -125,7 +125,19 @@ theorem run_sound (degree bits : ℕ) (r : Reduction k) (p : Params ℚ n h)
   refine mul_encloses (point _) (total_sound ?_)
   intro i
   simp only [get]
-  exact row_sound degree bits p (hx i) (t i) q
+  exact row_sound degree bits hp (hx i) (t i) q
+
+def run (degree bits : ℕ) (r : Reduction k) (p : Params ℚ n h)
+    (X : Fin k → Fin n → QInterval) (t : Fin k → ℚ) : Entry n h → QInterval :=
+  runBox degree bits r (SigmoidGradient.singleton p) X t
+
+theorem run_sound (degree bits : ℕ) (r : Reduction k) (p : Params ℚ n h)
+    {X : Fin k → Fin n → QInterval} {x : Fin k → Fin n → ℝ} (hx : ∀ i, InBox (X i) (x i))
+    (t : Fin k → ℚ) (q : Entry n h) :
+    let θ := SigmoidGradient.real p
+    let y := fun i => (t i : ℝ)
+    (run degree bits r p X t q).Contains (select (objective r x y θ) (grad r x y θ) q) :=
+  runBox_sound degree bits r (SigmoidGradient.singleton_sound p) hx t q
 
 /-- Sum of squares of the gradient coefficients, excluding the loss.
 The product space's default norm need not be the Euclidean norm. -/
