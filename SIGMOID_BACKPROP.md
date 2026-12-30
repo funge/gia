@@ -88,11 +88,66 @@ return `none` for that coordinate. This path uses exact rational arithmetic
 and binary64 endpoint words. It requires no native exponential contract
 and makes no claim about intermediate rounding in a hardware training loop.
 
+## The complete XOR batch
+
+The batch uses (00, 0), (01, 1), (10, 1) and (11, 0) once each. The
+parameters stay fixed across the four forward and backward passes.
+The sum objective is the sum of the four half-squared errors. The mean
+divides this sum and its derivative by four.
+
+[SigmoidXorBatch.tightest](SigmoidXorBatch.lean) proves the tightest
+binary64 enclosure for **all 16 entries** in the first six rows below,
+counting each of the two direct and two hidden weights separately.
+The values shown are rounded for readability.
+
+| Quantity | Sum | Mean |
+| --- | ---: | ---: |
+| Batch loss | 0.026486062016 | 0.006621515504 |
+| Each direct weight derivative | −0.002738029081 | −0.000684507270 |
+| Each hidden weight derivative | +0.001822410840 | +0.000455602710 |
+| Hidden bias derivative | −0.004412558092 | −0.001103139523 |
+| Readout weight derivative | +0.008201935348 | +0.002050483837 |
+| Output bias derivative | −0.006527331024 | −0.001631832756 |
+| Euclidean gradient length | 0.012287572246 | 0.003071893061 |
+
+The length has a separate certificate. `gradient_length` proves
+0.012287572 < ‖∇L‖₂ < 0.012287573 for the sum and divides both bounds
+by four for the mean. It computes the sum of the seven squared
+coefficients, with the two equal pairs counted twice. The theorems
+`nonstationary` and `descent` prove that the total derivative is nonzero
+and its value in the negative gradient direction is strictly negative.
+These conclusions apply to the printed parameters under the stated
+loss and targets. They leave the choice and validation of a finite
+learning rate open.
+
+### Why accumulate before rounding?
+
+At the output bias, the two positive contributions from equal inputs
+partly cancel the two negative contributions from unequal inputs.
+Even adding the four individual binary64 endpoint pairs **exactly**
+produces an interval eight times as wide as the optimal batch interval.
+The [cancellation regression](tests/SigmoidBatch.lean) checks this
+identity in the kernel for both direct weights and the output bias.
+
+[SigmoidBatch](SigmoidBatch.lean) supports arbitrary finite batch sizes
+and widths. `hasFDerivAt_objective` proves the total derivative for
+shared parameters. An empty batch has zero sum and gradient. The mean
+requires a nonzero count. `run_sound` encloses the reduced loss and
+derivative for every choice of real inputs in the specified boxes.
+The evaluator caches each example, adds rational bounds, applies the
+reduction factor and only then converts endpoints to binary64.
+`table_sound` proves coverage and optional pointwise tightness for each
+successful entry. An overflowing loss can coexist with an exactly
+representable batch gradient. The concrete Boolean certificates use
+degree 19 and 88 fractional bits.
+
 ## Reproduce the checks
 
 ```sh
 lake build
 lake env lean tests/SigmoidBackprop.lean
+lake env lean tests/SigmoidBatch.lean
+lake env lean --run experiments/sigmoid_xor/Main.lean batch
 python3 -B experiments/sigmoid_xor/check.py
 ```
 
@@ -106,3 +161,11 @@ uses 100-digit Decimal arithmetic, 56 central differences, 64 point
 intervals and nine samples in each of eight boxes. These are executable
 regressions. Rounding the parameters changes 22 of the 32 point intervals
 even though the displayed predictions agree to nine decimal places.
+
+The batch driver emits loss, both direct derivatives, both hidden weight
+derivatives, hidden bias, readout and output bias in that order. For
+both parameter interpretations the independent batch checks cover
+32 tight point intervals, 28 central differences and 32 box intervals.
+Each box check visits all 256 corners obtained by perturbing the eight
+input coordinates independently by ±1/32. The proof of enclosure for
+the full continuous boxes comes from `run_sound` and `table_sound`.

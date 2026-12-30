@@ -1,3 +1,5 @@
+import SigmoidBatch
+import SigmoidXorBatch
 import SigmoidBackprop
 import SigmoidBounds
 import SigmoidGradient
@@ -2271,6 +2273,16 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.SigmoidBinary64.verify_sound
 #audit_axioms GeneralizedIntervalArithmetic.SigmoidBinary64.select_sound
 #audit_axioms GeneralizedIntervalArithmetic.SigmoidBinary64.table_sound
+#audit_axioms GeneralizedIntervalArithmetic.SigmoidBatch.hasFDerivAt_objective
+#audit_axioms GeneralizedIntervalArithmetic.SigmoidBatch.total_sound
+#audit_axioms GeneralizedIntervalArithmetic.SigmoidBatch.run_sound
+#audit_axioms GeneralizedIntervalArithmetic.SigmoidBatch.squared_sound
+#audit_axioms GeneralizedIntervalArithmetic.SigmoidBatch.table_sound
+#audit_axioms GeneralizedIntervalArithmetic.SigmoidXorBatch.certified
+#audit_axioms GeneralizedIntervalArithmetic.SigmoidXorBatch.tightest
+#audit_axioms GeneralizedIntervalArithmetic.SigmoidXorBatch.gradient_length
+#audit_axioms GeneralizedIntervalArithmetic.SigmoidXorBatch.descent
+#audit_axioms GeneralizedIntervalArithmetic.SigmoidXorBatch.nonstationary
 #audit_axioms GeneralizedIntervalArithmetic.ReluBackprop.predict_of_rat
 #audit_axioms GeneralizedIntervalArithmetic.ReluBackprop.relu_deriv
 #audit_axioms GeneralizedIntervalArithmetic.ReluBackprop.hasFDerivAt_loss_comp
