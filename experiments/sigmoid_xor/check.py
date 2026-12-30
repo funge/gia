@@ -154,7 +154,7 @@ def check_losses(row, name, old, new):
         assert D.from_float(lo) <= x <= D.from_float(hi), (name, lo, x, hi)
 
 
-def transition(lines, states, step):
+def transition(lines, states, step, ties):
     assert len(lines) == 9
     stored = states["binary64"]
     shifts = [(0, 0)] * 4
@@ -167,6 +167,14 @@ def transition(lines, states, step):
         assert p == float(stored[i]) and g == float(grad[i])
         assert D.from_float(half)*2 == D.from_float(g)
         assert result == p-half
+        # Detect exact subtraction ties independently, using dyadic fractions.
+        x = Fraction(p) - Fraction(half)
+        r = Fraction(result)
+        if x != r:
+            other = math.nextafter(result, math.inf if x > r else -math.inf)
+            if 2*x == r + Fraction(other):
+                assert int(words[-1]) % 2 == 0
+                ties.append((step, i))
         updated.append(D.from_float(result))
 
     for name, row in zip(("decimal", "binary64"), lines[7:], strict=True):
@@ -182,6 +190,9 @@ def transition(lines, states, step):
             before = abs(values(p, u, v, t)[0]-t)
             after = abs(values(q, u, v, t)[0]-t)
             assert (after > before if pair == "11" and step <= 71 else after < before)
+            if pair == "11":
+                initial = values(parameters(name), u, v, t)[0]
+                assert (after > initial if step < 346 else after < initial)
         states[name] = q
 
 
@@ -201,12 +212,13 @@ def check_bounds(row, reference):
 
 
 def check_training(lines, steps):
-    stride = 11 if steps == 100 else 10
+    stride = 11 if steps > 10 else 10
     assert len(lines) == stride*steps+2
     names = ("decimal", "binary64")
     states = {name: parameters(name) for name in names}
     gaps = []
     retries = []
+    ties = []
     print("Step   Exact-real loss        Binary64 model loss    Degree   Bits")
     for i in range(steps):
         header, *data = lines[stride*i:stride*(i+1)]
@@ -215,24 +227,32 @@ def check_training(lines, steps):
         if (degree, bits) != ("17", "72"):
             assert (degree, bits) == ("19", "88")
             retries.append(i+1)
-        transition(data[:9], states, i+1)
+        transition(data[:9], states, i+1, ties)
         a, b = [training_loss(states[name]) for name in names]
         gaps.append(abs(a-b))
         assert gaps[-1] < D("5e-17")
-        if steps == 100:
+        if steps > 10:
             loss_width, param_width = check_bounds(data[9], [a, *states["decimal"]])
-        if steps == 10 or (i+1) % 10 == 0:
+        if (i+1) % (steps//10) == 0:
             print(f"{i+1:4}   {a:.18f}   {b:.18f}   {degree:>6}   {bits:>4}")
-            if steps == 100:
+            if steps > 10:
                 diff = max(abs(x-y) for x, y in zip(*states.values(), strict=True))
                 print(f"Loss width {loss_width:.6e}, max parameter width {param_width:.6e}, "
                       f"max parameter difference {diff:.6e}")
-    assert retries == ([12, 23, 25, 32, 83, 91, 94] if steps == 100 else [])
+    assert [k for k in retries if k <= 100] == ([12, 23, 25, 32, 83, 91, 94] if steps >= 100 else [])
+    assert ties == [(k, i) for k, i in [(77, 5), (380, 6)] if k <= steps]
+    if steps == 1000:
+        assert len(retries) == 194
+        assert D("1e-17") < b-a < D("3e-17")
+        assert loss_width < 2e-27
+        print(f"Precision retries {len(retries)}, exact ties {ties}")
     print(f"Largest observed loss gap {max(gaps):.9e} at step {gaps.index(max(gaps))+1}")
     for name, row in zip(names, lines[-2:], strict=True):
         old = training_loss(parameters(name))
         new = training_loss(states[name])
         check_losses(row, name, old, new)
+        if steps == 1000:
+            assert D("0.570616") < (old-new)/old < D("0.570617")
         print(f"{name} loss decrease {old-new:.20f} ({100*(old-new)/old:.9f}%)")
         pred = [values(states[name], D(u), D(v), D(u != v))[0] for u, v in PAIRS]
         print("Predictions", *(f"{y:.9f}" for y in pred))
@@ -253,3 +273,10 @@ if __name__ == "__main__":
         for i in range(10):
             assert long_run[11*i:11*i+10] == training[10*i:10*i+10]
         check_training(long_run, 100)
+
+        thousand = subprocess.check_output([*cmd, "train", "1000"], cwd=ROOT, text=True).splitlines()
+        # Both paths give identical words over the common prefix. The higher
+        # precision used from step zero changes the raw rational bounds.
+        for i in range(100):
+            assert thousand[11*i:11*i+10] == long_run[11*i:11*i+10]
+        check_training(thousand, 1000)

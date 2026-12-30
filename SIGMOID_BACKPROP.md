@@ -318,6 +318,107 @@ path and checks that the other three errors decline throughout on both
 paths. Convergence and the rounding of intermediate operations in a
 native sigmoid implementation remain open.
 
+## One thousand certified training steps
+
+Start from the same seven published parameters and keep the four XOR
+examples, the summed half-squared loss and learning rate 1/2 fixed.
+[Lean proves](XorThousand.lean) that **every one of the 1,000 updates
+lowers the loss** on each path. Both reductions lie strictly between
+**57.0616% and 57.0617%** of the respective starting losses.
+
+| Completed updates | Exact-real loss | Loss at binary64 parameters |
+| ---: | ---: | ---: |
+| 0 | 0.026486062016063373 | 0.026486062016063370 |
+| 100 | 0.022811248230694102 | 0.022811248230694085 |
+| 500 | 0.015854092082608584 | 0.015854092082608589 |
+| 1,000 | 0.011372676741130049 | 0.011372676741130065 |
+
+These are rounded display values. The proofs give optimal finite
+binary64 enclosures for the 1,001 losses, the 1,000 individual decreases
+and the cumulative decrease on each path. They also give an absolute
+loss difference below 5 × 10⁻¹⁷ at every state. The ordering reverses
+between the two milestones. At step 100 the stored model has the lower
+loss. At step 1,000 its loss is higher by between 10⁻¹⁷ and 3 × 10⁻¹⁷.
+
+[Each of the four examples](XorThousandExamples.lean) has lower loss
+at step 1,000 than at the start, on both paths. For input 11, the loss
+is still above its starting value at step 345 and below it at step 346.
+The final predictions for 00, 01, 10 and 11 are about 0.052953346,
+0.921376037, 0.921376037 and 0.087050799 respectively.
+
+### How much precision is needed?
+
+The driver can run the same exact-real interval iteration at different
+precisions. Each trial starts from the printed rational parameters.
+A miss means the old loss, new loss or their difference could not be
+certified tight by the word checker. All three trials still established
+strict descent by interval comparison at every step.
+
+| Taylor degree | Fractional bits | First miss | Steps with a miss | Final rational loss width |
+| ---: | ---: | ---: | ---: | ---: |
+| 19 | 88 | 138 | 834 | 1.15 × 10⁻⁶ |
+| 28 | 144 | 804 | 102 | 5.67 × 10⁻²¹ |
+| 32 | 160 | None | 0 | 1.17 × 10⁻²⁷ |
+
+These measurements separate the uncertainty of propagating boxes
+from the actual difference between the two models. Increasing precision
+shrinks the former. [The exact-real proof](XorThousandReal.lean)
+certifies a final rational loss width below 2 × 10⁻²⁷ at (32, 160),
+before conversion to binary64. The lower bound on the final loss
+difference is over five billion times that width. The 1,000-step
+run needs no iterative GIA refinement. Increasing precision only
+after a wide box has been propagated would retain the uncertainty
+already in that box.
+
+At step 1,000 the independent 100-digit check measured a largest
+absolute parameter difference of 5.19 × 10⁻¹⁵. The widest exact-real
+parameter interval was 3.03 × 10⁻²⁶. The largest observed absolute
+loss difference was 3.95 × 10⁻¹⁷ at step 16.
+
+### What is checked?
+
+* [SigmoidBounds](SigmoidBounds.lean) evaluates the Taylor numerator
+  using a common denominator and rounds the restored fraction by integer
+  division. For every degree, precision and input interval, `bounds_eq`
+  proves equality with the original rational endpoints.
+* [SigmoidXorTrajectory](SigmoidXorTrajectory.lean) checks that each
+  proposed box equals the update of the preceding one. Induction
+  identifies every checkpoint with uninterrupted interval iteration.
+  [XorThousandBinary](XorThousandBinary.lean) joins checked prefixes
+  from the rounded starting words. All seven derivatives use the same
+  stored model at each step.
+* [Each block](XorThousandBlock.lean) checks five updates on both paths.
+  The [ten groups of 100](XorThousandBlocks.lean) can build independently
+  in Lake. A group includes the link from its preceding state. All 200
+  blocks are required. [The comparison](XorThousandAgreement.lean)
+  checks the paired length and traverses both lists together.
+* The binary64 search used (17, 72) on 806 steps and retried at
+  (19, 88) on 194. The two exact subtraction ties occur in the readout
+  at step 77 and the output bias at step 380. The [regression](tests/XorThousand.lean)
+  checks the second midpoint, the shared prefix and rejection of
+  corrupted checkpoints.
+
+The binary64 theorem concerns exact batch gradients rounded once,
+exact halving and nearest-even subtraction. The host multiplication
+and subtraction tests are separate. Rounding inside a native sigmoid
+or a floating-point gradient accumulation would need its own model.
+This finite result gives no guarantee of convergence.
+
+### Build cost
+
+On the development Mac, building the exact-real proposals and the ten
+proof groups took about 8½ minutes with the binary64 trace and shared
+libraries already built. All ten groups ran concurrently. Each Lean
+process reported about 4–5 GB resident during replay, including shared
+pages. On a memory-constrained machine the groups can be built one
+at a time before the full build.
+
+```sh
+for end in 100 200 300 400 500 600 700 800 900 1000; do
+  lake build "XorThousandTo${end}" || break
+done
+```
+
 ## Reproduce the checks
 
 ```sh
@@ -327,10 +428,13 @@ lake env lean tests/SigmoidBatch.lean
 lake env lean tests/SigmoidStep.lean
 lake env lean tests/SigmoidTraining.lean
 lake env lean tests/XorHundred.lean
+lake env lean tests/XorThousand.lean
 lake env lean --run experiments/sigmoid_xor/Main.lean batch
 lake env lean --run experiments/sigmoid_xor/Main.lean step
 lake env lean --run experiments/sigmoid_xor/Main.lean train
 lake env lean --run experiments/sigmoid_xor/Main.lean train 100
+lake env lean --run experiments/sigmoid_xor/Main.lean train 1000
+lake env lean --run experiments/sigmoid_xor/Main.lean survey
 python3 -B experiments/sigmoid_xor/check.py
 ```
 
@@ -375,3 +479,9 @@ step. Its eight pairs of rational endpoints give the new loss followed
 by the seven updated parameter intervals on the exact-real path.
 The independent check verifies all 700 updates, the ten-step prefix,
 the rational bounds, the loss certificates and the retry schedule.
+
+`train 1000` uses the same output format. It checks every recomputed
+parameter box against the proposal used by Lean. The 100-digit Python
+check compares the common prefix, all 7,000 binary64 updates, the
+rational boxes and the loss words. `survey` reruns the three exact-real
+precision trials and prints the final widths as rational numbers.

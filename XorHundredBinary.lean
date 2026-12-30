@@ -1,4 +1,4 @@
-import SigmoidXorTraining
+import SigmoidXorChain
 
 namespace GeneralizedIntervalArithmetic.XorHundredBinary
 open SigmoidXorTraining SigmoidXorStep
@@ -8,12 +8,6 @@ length and replays the whole chain from the published starting words. -/
 set_option maxRecDepth 16000 in
 set_option maxHeartbeats 8000000 in
 def records : List Record := eval% ((train schedule 100 start).getD [])
-
-private theorem replay_append (s : State) (a b : List Record) :
-    replay s (a ++ b) = (replay s a && replay (finish s a) b) := by
-  induction a generalizing s with
-  | nil => rfl
-  | cons x xs ih => simp only [List.cons_append,replay,finish,ih,Bool.and_assoc]
 
 def state (k : ℕ) := finish start (records.take k)
 

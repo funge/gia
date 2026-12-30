@@ -1,5 +1,7 @@
 import SigmoidBinary64
 import XorHundred
+import XorThousandTrace
+import XorThousandBoxes
 
 open GeneralizedIntervalArithmetic SigmoidBinary64 SigmoidXor
 
@@ -45,21 +47,25 @@ private def step : IO Unit := do
   printLoss "decimal" SigmoidXorStep.exactWords
   printLoss "binary64" SigmoidXorStep.binaryWords
 
-private def printBounds (state : SigmoidIteration.Box 2 1) : IO Unit := do
-  let b := SigmoidStep.evaluate 19 88 .sum state.view SigmoidXorBatch.inputs SigmoidXorBatch.targets
+private def printBounds (degree bits : ℕ) (state : SigmoidIteration.Box 2 1) : IO Unit := do
+  let b := SigmoidXorTrajectory.objective degree bits state
   let ps := (List.finRange 7).map fun i =>
     SigmoidBatch.select (.point 0) state.view (SigmoidXorStep.entry i)
   let pairs := (b :: ps).map fun q => s!"{q.lo.num}/{q.lo.den}:{q.hi.num}/{q.hi.den}"
   IO.println (String.intercalate " " ("bounds" :: pairs))
 
 open SigmoidXorTraining in
-private def training (long : Bool) : IO Unit := do
-  let n := if long then 100 else 10
+private def training (n : ℕ) : IO Unit := do
+  let (expected, exact, total) := match n with
+    | 10 => (ten,SigmoidIteration.words,cumulative)
+    | 100 => (XorHundredBinary.records,XorHundredReal.row,XorHundredBinary.total)
+    | _ => (XorThousandBinary.records,XorThousandReal.row,XorThousandBinary.total)
+  let (degree,bits) := if n == 1000 then (XorThousandReal.degree,XorThousandReal.bits)
+    else (19,88)
   let some records := train schedule n start
     | throw (IO.userError s!"could not certify {n} updates at the configured precisions")
-  unless records == (if long then XorHundredBinary.records else ten) do
+  unless records == expected do
     throw (IO.userError "training differs from the kernel-checked trajectory")
-  let exact := if long then XorHundredReal.row else SigmoidIteration.words
   let mut state := start
   let mut intervals := SigmoidIteration.box 0
   for (a,k) in records.zipIdx do
@@ -68,20 +74,44 @@ private def training (long : Bool) : IO Unit := do
       printUpdate i (coordinate state a i)
     printLoss "decimal" (exact k)
     printLoss "binary64" a.2.2
-    if long then
-      intervals := SigmoidIteration.store (SigmoidStep.boxStep 19 88 (1/2) .sum intervals.view
-        SigmoidXorBatch.inputs SigmoidXorBatch.targets)
-      printBounds intervals
+    if n > 10 then
+      intervals := SigmoidXorTrajectory.advance degree bits intervals
+      if n == 1000 && !decide (intervals = XorThousandReal.box (k+1)) then
+        throw (IO.userError s!"parameter box mismatch at step {k+1}")
+      printBounds degree bits intervals
     state := advance a
   printLoss "decimal" (exact n)
-  printLoss "binary64" (if long then XorHundredBinary.total else cumulative)
+  printLoss "binary64" total
+
+-- Diagnostic only. Restart from the printed rationals for each precision
+-- and distinguish an inconclusive tightness check from a failed descent test.
+private def survey (degree bits : ℕ) : IO Unit := do
+  let mut state := SigmoidIteration.box 0
+  let mut prev := SigmoidXorTrajectory.objective degree bits state
+  let mut first := "none"
+  let mut missed := 0
+  let mut descent := 0
+  for k in List.range 1000 do
+    state := SigmoidXorTrajectory.advance degree bits state
+    let cur := SigmoidXorTrajectory.objective degree bits state
+    if cur.hi < prev.lo then descent := descent+1
+    unless SigmoidXorStep.checkLoss prev cur (SigmoidXorStep.proposals prev cur) do
+      if missed == 0 then first := toString (k+1)
+      missed := missed+1
+    prev := cur
+  IO.println s!"degree {degree} bits {bits} descent {descent} firstMiss {first} misses {missed} width {prev.hi-prev.lo}"
 
 def main (args : List String) : IO Unit := do
-  if args == ["train"] then return ← training false
-  if args == ["train", "100"] then return ← training true
+  if args == ["survey"] then
+    for (degree,bits) in [(19,88),(28,144),(32,160)] do
+      survey degree bits
+    return
+  if args == ["train"] then return ← training 10
+  if args == ["train", "100"] then return ← training 100
+  if args == ["train", "1000"] then return ← training 1000
   if args == ["step"] then return ← step
   unless args == [] || args == ["batch"] do
-    throw (IO.userError "expected no arguments, batch, step, train or train 100")
+    throw (IO.userError "expected no arguments, batch, step, survey, train, train 100 or train 1000")
   let p := SigmoidXorStep.initial
   for (name,params) in [("decimal",parameters),("binary64",p)] do
     if args == ["batch"] then
