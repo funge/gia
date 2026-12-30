@@ -47,9 +47,9 @@ def parameters(name):
     return [D(s) if name == "decimal" else D.from_float(float(s)) for s in PRINTED]
 
 
-def intervals(words, tight):
+def intervals(words, tight, count=8):
     bounds = [tuple(map(decode, w.split(":"))) for w in words]
-    assert len(bounds) == 8
+    assert len(bounds) == count
     for lo, hi in bounds:
         assert math.isfinite(lo) and math.isfinite(hi) and lo <= hi
         if tight:
@@ -147,9 +147,46 @@ def check_batch(lines, points):
     print("Passed 32 tight batch intervals, 28 finite differences and 32 box intervals (256 corners each).")
 
 
+def check_step(lines):
+    assert len(lines) == 9
+    stored = parameters("binary64")
+    shifts = [(0, 0)] * 4
+    _, *grad = aggregate(stored, shifts, 1)
+    updated = []
+    for i, row in enumerate(lines[:7]):
+        tag, index, *words = row.split()
+        assert tag == "parameter" and int(index) == i
+        p, g, half, result = map(decode, words)
+        assert p == float(stored[i]) and g == float(grad[i])
+        assert D.from_float(half)*2 == D.from_float(g)
+        assert result == p-half
+        updated.append(D.from_float(result))
+
+    for name, row in zip(("decimal", "binary64"), lines[7:], strict=True):
+        label, *words = row.split()
+        assert label == name
+        p = parameters(name)
+        old, *grad = aggregate(p, shifts, 1)
+        q = ([v-d/2 for v, d in zip(p, grad, strict=True)]
+             if name == "decimal" else updated)
+        new = aggregate(q, shifts, 1)[0]
+        assert new < old
+        for x, (lo, hi) in zip((old, new, old-new), intervals(words, True, 3), strict=True):
+            assert D.from_float(lo) <= x <= D.from_float(hi)
+        for pair in PAIRS:
+            u, v = map(D, pair)
+            t = D(u != v)
+            before = abs(values(p, u, v, t)[0]-t)
+            after = abs(values(q, u, v, t)[0]-t)
+            assert (after > before if pair == "11" else after < before)
+        print(f"{name} step   loss {old:.18f} -> {new:.18f}   decrease {old-new:.20f}")
+    print("Passed 7 binary64 update traces and 6 tight loss and decrease intervals.")
+
+
 if __name__ == "__main__":
     cmd = ["lake", "env", "lean", "--run", "experiments/sigmoid_xor/Main.lean"]
     with localcontext() as context:
         context.prec = 100
         points = check(subprocess.check_output(cmd, cwd=ROOT, text=True).splitlines())
         check_batch(subprocess.check_output([*cmd, "batch"], cwd=ROOT, text=True).splitlines(), points)
+        check_step(subprocess.check_output([*cmd, "step"], cwd=ROOT, text=True).splitlines())

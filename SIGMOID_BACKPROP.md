@@ -117,8 +117,8 @@ coefficients, with the two equal pairs counted twice. The theorems
 `nonstationary` and `descent` prove that the total derivative is nonzero
 and its value in the negative gradient direction is strictly negative.
 These conclusions apply to the printed parameters under the stated
-loss and targets. They leave the choice and validation of a finite
-learning rate open.
+loss and targets. A separate proof below checks the finite step
+at learning rate 1/2.
 
 ### Why accumulate before rounding?
 
@@ -141,13 +141,64 @@ successful entry. An overflowing loss can coexist with an exactly
 representable batch gradient. The concrete Boolean certificates use
 degree 19 and 88 fractional bits.
 
+## One certified gradient step
+
+Use the sum L of the four half-squared errors and a learning rate of 1/2.
+All seven gradients are evaluated at the same initial parameters.
+
+    θ′ = θ − (1/2) ∇L(θ)
+
+The choice of rate follows the [Figure 3 discussion on p. 331](https://stanford.edu/~jlmcc/papers/PDP/Volume%201/Chap8_PDP86.pdf#page=14).
+This is a new full-batch step from the published snapshot. No training
+history or momentum state is assumed. A step using the mean gradient
+at the same rate would be four times smaller.
+
+[SigmoidXorStep](SigmoidXorStep.lean) proves strict decrease on two
+paths. The numbers below are rounded for display. Each row compares
+losses at its own initial and updated parameters.
+
+| Parameters and update | Initial loss | Updated loss | Decrease |
+| --- | ---: | ---: | ---: |
+| Printed rationals, exact step | 0.026486062016063373 | 0.026411364301378191 | 0.00007469771468518197 |
+| Binary64 storage and update | 0.026486062016063370 | 0.026411364301378186 | 0.00007469771468518474 |
+
+The decrease is about **0.282%** in each case. The
+[individual example proof](tests/SigmoidStep.lean) shows why checking
+the whole batch matters. Both updates lower the losses for 00, 01 and
+10, but raise the loss for 11.
+
+* **Exact path.** [SigmoidStep.step_sound](SigmoidStep.lean) encloses
+  the new parameters for arbitrary finite widths and batches. It rounds
+  the interval endpoints outward on a dyadic grid. The mathematical
+  update itself remains exact. A second forward pass accepts interval
+  weights, biases and inputs. If the resulting loss upper bound lies
+  strictly below the old lower bound, `decreases` certifies the step.
+  `SigmoidXorStep.exact_decrease` proves this for XOR.
+* **Binary64 path.** First round the printed decimals to nearest
+  binary64. At those stored parameters, enclose the exact batch gradient
+  and round each component to nearest once. Halve that word exactly and
+  round the subtraction to nearest. `binary_arithmetic` checks every
+  coordinate against this specification. `binary_decrease` compares
+  the exact real losses at the two stored models. The proof uses
+  rational sigmoid enclosures. A library that rounds intermediate
+  activations or sums in floating point can produce other gradients.
+* **Rounding evidence.** [Binary64Step](Binary64Step.lean) uses the
+  two adjacent finite values to prove strict nearest rounding for the
+  entire rational enclosure. The checker rejects midpoint ties, missing
+  finite neighbors and inexact halving. All seven traces pass here.
+  `exact_tightest` and `binary_tightest` certify the six tightest
+  binary64 intervals for the table entries. The decrease uses the
+  difference of the high-precision enclosures before binary64 conversion.
+
 ## Reproduce the checks
 
 ```sh
 lake build
 lake env lean tests/SigmoidBackprop.lean
 lake env lean tests/SigmoidBatch.lean
+lake env lean tests/SigmoidStep.lean
 lake env lean --run experiments/sigmoid_xor/Main.lean batch
+lake env lean --run experiments/sigmoid_xor/Main.lean step
 python3 -B experiments/sigmoid_xor/check.py
 ```
 
@@ -169,3 +220,12 @@ both parameter interpretations the independent batch checks cover
 Each box check visits all 256 corners obtained by perturbing the eight
 input coordinates independently by ±1/32. The proof of enclosure for
 the full continuous boxes comes from `run_sound` and `table_sound`.
+
+The step driver emits each parameter index followed by the four words
+for its initial value, gradient, half-gradient and updated value, in
+the batch gradient order above. It compares the scaled and updated
+words with Lean `Float` operations on the host. The last two rows give
+the lower and upper words for the initial loss, updated loss and
+decrease. The independent Decimal check also recomputes the updates
+and the direction of change for each example. These runtime checks
+are separate from the kernel proofs.

@@ -1,16 +1,7 @@
 import SigmoidBinary64
-import SigmoidXorBatch
+import SigmoidXorStep
 
 open GeneralizedIntervalArithmetic SigmoidBinary64 SigmoidXor
-
--- Decode the nearest binary64 representations of the printed decimals.
-private def rounded : Option (SigmoidBackprop.Params ℚ 2 1) := do
-  let d ← Binary64.decode 0xc010cccccccccccd
-  let w ← Binary64.decode 0xc01999999999999a
-  let b ← Binary64.decode 0x400199999999999a
-  let v ← Binary64.decode 0xc022cccccccccccd
-  let c ← Binary64.decode 0x4019333333333333
-  return (fun _ => d, fun _ _ => w, fun _ => b, fun _ => v, c)
 
 private def printRow {α : Type} (label : String) (qs : List α)
     (t : GradientOptimal.Lookup α (Option (HardwareAddition.Bounds Binary64.Word))) : IO Unit := do
@@ -29,10 +20,33 @@ private def batch (name : String) (p : SigmoidBackprop.Params ℚ 2 1) : IO Unit
       let kind := if tight then "point" else "box"
       printRow s!"{name} {kind} {label}" SigmoidXorBatch.entries t
 
+private def printLoss (name : String) (w : SigmoidXorStep.LossWords) : IO Unit := do
+  let pairs := [w.1,w.2.1,w.2.2].map fun (l,u) => s!"{l}:{u}"
+  IO.println (String.intercalate " " (name :: pairs))
+
+-- The proof checks the word trace. This separately exercises Float
+-- multiplication and subtraction on the machine running the example.
+private def step : IO Unit := do
+  let f := SigmoidXorStep.propose 24 112
+  for i in List.finRange 7 do
+    let t := f i
+    unless t == SigmoidXorStep.trace i do
+      throw (IO.userError s!"proposal mismatch at {i}")
+    let p := Float.ofBits (UInt64.ofNat t.initial)
+    let g := Float.ofBits (UInt64.ofNat t.gradient)
+    let scaled := 0.5 * g
+    let result := p - scaled
+    unless scaled.toBits.toNat == t.scaled && result.toBits.toNat == t.updated do
+      throw (IO.userError s!"native update mismatch at {i}")
+    IO.println s!"parameter {i} {t.initial} {t.gradient} {t.scaled} {t.updated}"
+  printLoss "decimal" SigmoidXorStep.exactWords
+  printLoss "binary64" SigmoidXorStep.binaryWords
+
 def main (args : List String) : IO Unit := do
+  if args == ["step"] then return ← step
   unless args == [] || args == ["batch"] do
-    throw (IO.userError "expected no arguments or batch")
-  let some p := rounded | throw (IO.userError "nonfinite parameter")
+    throw (IO.userError "expected no arguments, batch or step")
+  let p := SigmoidXorStep.initial
   for (name,params) in [("decimal",parameters),("binary64",p)] do
     if args == ["batch"] then
       batch name params

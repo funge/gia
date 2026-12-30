@@ -69,7 +69,7 @@ def lossBounds (y : QInterval) (t : ℚ) : QInterval :=
 
 private theorem point (q : ℚ) : (QInterval.point q).Contains q := ⟨le_rfl,le_rfl⟩
 
-private theorem loss_sound {y : QInterval} {x : ℝ} (hy : y.Contains x) (t : ℚ) :
+theorem loss_sound {y : QInterval} {x : ℝ} (hy : y.Contains x) (t : ℚ) :
     (lossBounds y t).Contains ((1/2 : ℝ) * (x-t)^2) := by
   have he := abs_encloses (sub_encloses hy (point t))
   simpa only [← sq,sq_abs,Rat.cast_div,Rat.cast_one,Rat.cast_ofNat] using

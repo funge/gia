@@ -19,7 +19,7 @@ noncomputable def X (i : Fin 4) : Fin 2 → ℝ :=
 noncomputable def Y (i : Fin 4) : ℝ := targets i
 noncomputable def θ := SigmoidGradient.real parameters
 
-private theorem inBox (i : Fin 4) : IntervalDotProduct.InBox (inputs i) (X i) := by
+theorem inBox (i : Fin 4) : IntervalDotProduct.InBox (inputs i) (X i) := by
   intro j
   fin_cases i <;> fin_cases j <;> norm_num [bits,inputs,pointInput,X,QInterval.Contains,QInterval.point]
 
