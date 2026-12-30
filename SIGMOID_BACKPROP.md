@@ -244,6 +244,80 @@ tracks the direction of each loss change across the ten updates.
   kernel checks. The ten-step results do not establish convergence or
   guarantee that the same rate or precision will suffice indefinitely.
 
+## One hundred certified training steps
+
+Continue from the same published parameters with the same four examples,
+summed half-squared error and learning rate 1/2. The first ten updates
+agree with the shorter run. On each path Lean proves **strict descent at
+every step** and a total reduction strictly between **13.8745% and
+13.8746%**. Each loss, each individual decrease and the cumulative
+decrease have the tightest possible finite binary64 enclosures.
+
+| Completed updates | Exact-real loss | Loss at binary64 parameters |
+| ---: | ---: | ---: |
+| 0 | 0.026486062016063373 | 0.026486062016063370 |
+| 10 | 0.025847772954355497 | 0.025847772954355468 |
+| 50 | 0.024235886082794884 | 0.024235886082794848 |
+| 100 | 0.022811248230694102 | 0.022811248230694085 |
+
+The displayed values are rounded. [XorHundred](XorHundred.lean)
+proves that the absolute loss difference is below **5 × 10⁻¹⁷**
+at all 101 states. At step 100 the loss at the stored parameters is
+strictly lower by between **1 × 10⁻¹⁷ and 3 × 10⁻¹⁷**. These bounds
+include the initial conversion of the printed parameters and all
+subsequent updates. They make no prediction about which path will
+have lower loss at later steps.
+
+### What limited the longer run
+
+[XorHundredReal](XorHundredReal.lean) continues to use degree 19 and
+88 fractional bits. It generates candidate parameter boxes and checks
+that every box is exactly the result of updating its predecessor,
+starting with the original rational parameters. Induction identifies
+these boxes with the ones from `SigmoidIteration.enclose`. Checking
+ten steps at a time limits the memory used by kernel reduction.
+
+The driver measures the rational widths **before** the final outward
+conversion to binary64. The independent 100-digit calculation estimates
+the last column by comparing the two parameter vectors.
+
+| Step | Loss width | Widest parameter interval | Largest absolute parameter difference |
+| ---: | ---: | ---: | ---: |
+| 10 | 5.05 × 10⁻²⁶ | 3.10 × 10⁻²⁵ | 2.78 × 10⁻¹⁵ |
+| 50 | 7.27 × 10⁻²⁵ | 8.97 × 10⁻²⁴ | 4.37 × 10⁻¹⁵ |
+| 100 | 1.41 × 10⁻²³ | 1.93 × 10⁻²² | 2.93 × 10⁻¹⁵ |
+
+The intervals widen as the arithmetic propagates uncertainty. At step
+100 the loss width is still less than a millionth of the observed loss
+gap of about 1.76 × 10⁻¹⁷. The existing interval evaluation suffices
+without iterative GIA refinement.
+
+[XorHundredBinary](XorHundredBinary.lean) replays ten linked blocks.
+The search succeeds at degree 17 and 72 bits for 93 updates. Steps
+12, 23, 25, 32, 83, 91 and 94 need the second attempt at (19, 88).
+Each step evaluates the exact batch derivative at the stored parameters,
+rounds each coordinate once to its unique nearest binary64 value,
+halves it exactly, then rounds the subtraction to nearest, ties to even.
+
+At step 77 the readout subtraction lands **exactly at a midpoint**.
+More precision cannot make either neighbor uniquely closest.
+[Binary64Even](Binary64Even.lean) checks the exact rational subtraction
+against both adjacent midpoints, admitting equality only for an even
+significand. The [regression](tests/XorHundred.lean) proves that
+`0xc0235499ae4386f2` passes and `0xc0235499ae4386f1` fails.
+The gradient still requires strict nearest rounding. The checker
+identifies signed zeros and requires finite neighbors.
+
+The [Lean regression](tests/XorHundred.lean) also proves that on the
+binary64 path the loss on input 11 increases through step 71, then
+decreases at every step from 72 through 100. It finishes above its
+starting value. The corresponding predictions are about 0.119569682
+at the end and 0.109074060 at the start, with target zero.
+The independent calculation finds the same pattern on the exact-real
+path and checks that the other three errors decline throughout on both
+paths. Convergence and the rounding of intermediate operations in a
+native sigmoid implementation remain open.
+
 ## Reproduce the checks
 
 ```sh
@@ -252,9 +326,11 @@ lake env lean tests/SigmoidBackprop.lean
 lake env lean tests/SigmoidBatch.lean
 lake env lean tests/SigmoidStep.lean
 lake env lean tests/SigmoidTraining.lean
+lake env lean tests/XorHundred.lean
 lake env lean --run experiments/sigmoid_xor/Main.lean batch
 lake env lean --run experiments/sigmoid_xor/Main.lean step
 lake env lean --run experiments/sigmoid_xor/Main.lean train
+lake env lean --run experiments/sigmoid_xor/Main.lean train 100
 python3 -B experiments/sigmoid_xor/check.py
 ```
 
@@ -293,3 +369,9 @@ driver. The final two rows compare step zero with step ten. The
 independent 100-digit calculation starts both runs from the published
 values, checks continuity and all 70 binary64 updates, then checks
 the tight intervals and the individual error changes.
+
+`train 100` runs the longer sequence and adds a `bounds` row after each
+step. Its eight pairs of rational endpoints give the new loss followed
+by the seven updated parameter intervals on the exact-real path.
+The independent check verifies all 700 updates, the ten-step prefix,
+the rational bounds, the loss certificates and the retry schedule.

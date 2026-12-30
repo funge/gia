@@ -831,3 +831,15 @@ name = "SigmoidXorTraining"
 
 [[lean_lib]]
 name = "SigmoidIteration"
+
+[[lean_lib]]
+name = "Binary64Even"
+
+[[lean_lib]]
+name = "XorHundredBinary"
+
+[[lean_lib]]
+name = "XorHundredReal"
+
+[[lean_lib]]
+name = "XorHundred"

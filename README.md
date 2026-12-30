@@ -27,6 +27,10 @@ the summed loss in exact arithmetic and with binary64 parameter updates.
 [Ten certified training steps](SIGMOID_BACKPROP.md#ten-certified-training-steps)
 extend both proofs through ten successive models and track how each
 training example changes.
+[One hundred certified training steps](SIGMOID_BACKPROP.md#one-hundred-certified-training-steps)
+prove a loss reduction of 13.8745% to 13.8746% on both paths, bound
+their loss difference at every step and resolve a binary64 midpoint
+at step 77.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion

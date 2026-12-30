@@ -1,6 +1,5 @@
 import SigmoidBinary64
-import SigmoidXorTraining
-import SigmoidIteration
+import XorHundred
 
 open GeneralizedIntervalArithmetic SigmoidBinary64 SigmoidXor
 
@@ -46,28 +45,43 @@ private def step : IO Unit := do
   printLoss "decimal" SigmoidXorStep.exactWords
   printLoss "binary64" SigmoidXorStep.binaryWords
 
+private def printBounds (state : SigmoidIteration.Box 2 1) : IO Unit := do
+  let b := SigmoidStep.evaluate 19 88 .sum state.view SigmoidXorBatch.inputs SigmoidXorBatch.targets
+  let ps := (List.finRange 7).map fun i =>
+    SigmoidBatch.select (.point 0) state.view (SigmoidXorStep.entry i)
+  let pairs := (b :: ps).map fun q => s!"{q.lo.num}/{q.lo.den}:{q.hi.num}/{q.hi.den}"
+  IO.println (String.intercalate " " ("bounds" :: pairs))
+
 open SigmoidXorTraining in
-private def training : IO Unit := do
-  let some records := train schedule 10 start
-    | throw (IO.userError "could not certify ten updates at the configured precisions")
-  unless records == ten do
+private def training (long : Bool) : IO Unit := do
+  let n := if long then 100 else 10
+  let some records := train schedule n start
+    | throw (IO.userError s!"could not certify {n} updates at the configured precisions")
+  unless records == (if long then XorHundredBinary.records else ten) do
     throw (IO.userError "training differs from the kernel-checked trajectory")
+  let exact := if long then XorHundredReal.row else SigmoidIteration.words
   let mut state := start
+  let mut intervals := SigmoidIteration.box 0
   for (a,k) in records.zipIdx do
     IO.println s!"step {k+1} {a.1.1} {a.1.2}"
     for i in List.finRange 7 do
       printUpdate i (coordinate state a i)
-    printLoss "decimal" (SigmoidIteration.words k)
+    printLoss "decimal" (exact k)
     printLoss "binary64" a.2.2
+    if long then
+      intervals := SigmoidIteration.store (SigmoidStep.boxStep 19 88 (1/2) .sum intervals.view
+        SigmoidXorBatch.inputs SigmoidXorBatch.targets)
+      printBounds intervals
     state := advance a
-  printLoss "decimal" (SigmoidIteration.words 10)
-  printLoss "binary64" cumulative
+  printLoss "decimal" (exact n)
+  printLoss "binary64" (if long then XorHundredBinary.total else cumulative)
 
 def main (args : List String) : IO Unit := do
-  if args == ["train"] then return ← training
+  if args == ["train"] then return ← training false
+  if args == ["train", "100"] then return ← training true
   if args == ["step"] then return ← step
   unless args == [] || args == ["batch"] do
-    throw (IO.userError "expected no arguments, batch, step or train")
+    throw (IO.userError "expected no arguments, batch, step, train or train 100")
   let p := SigmoidXorStep.initial
   for (name,params) in [("decimal",parameters),("binary64",p)] do
     if args == ["batch"] then
