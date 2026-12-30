@@ -31,6 +31,10 @@ training example changes.
 prove a loss reduction of 13.8745% to 13.8746% on both paths, bound
 their loss difference at every step and resolve a binary64 midpoint
 at step 77.
+[One thousand certified training steps](SIGMOID_BACKPROP.md#one-thousand-certified-training-steps)
+reduce the loss by about 57.06% on both paths. All four examples
+improve over their starting losses. The precision survey shows when
+interval widening prevents certification of the tightest binary64 bounds.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion

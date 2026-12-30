@@ -843,3 +843,69 @@ name = "XorHundredReal"
 
 [[lean_lib]]
 name = "XorHundred"
+
+[[lean_lib]]
+name = "XorThousandTrace"
+
+[[lean_lib]]
+name = "SigmoidXorTrajectory"
+
+[[lean_lib]]
+name = "XorThousandBoxes"
+
+[[lean_lib]]
+name = "SigmoidXorChain"
+
+[[lean_lib]]
+name = "XorThousandBinary"
+
+[[lean_lib]]
+name = "XorThousandReal"
+
+[[lean_lib]]
+name = "XorThousandBlock"
+
+[[lean_lib]]
+name = "XorThousandTo100"
+
+[[lean_lib]]
+name = "XorThousandTo200"
+
+[[lean_lib]]
+name = "XorThousandTo300"
+
+[[lean_lib]]
+name = "XorThousandTo400"
+
+[[lean_lib]]
+name = "XorThousandTo500"
+
+[[lean_lib]]
+name = "XorThousandTo600"
+
+[[lean_lib]]
+name = "XorThousandTo700"
+
+[[lean_lib]]
+name = "XorThousandTo800"
+
+[[lean_lib]]
+name = "XorThousandTo900"
+
+[[lean_lib]]
+name = "XorThousandTo1000"
+
+[[lean_lib]]
+name = "XorThousandBlocks"
+
+[[lean_lib]]
+name = "XorLossComparison"
+
+[[lean_lib]]
+name = "XorThousand"
+
+[[lean_lib]]
+name = "XorThousandAgreement"
+
+[[lean_lib]]
+name = "XorThousandExamples"
