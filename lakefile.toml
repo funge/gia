@@ -909,3 +909,90 @@ name = "XorThousandAgreement"
 
 [[lean_lib]]
 name = "XorThousandExamples"
+
+[[lean_lib]]
+name = "XorGrid"
+
+[[lean_lib]]
+name = "XorGridBlocks"
+
+[[lean_lib]]
+name = "XorRunTo500"
+
+[[lean_lib]]
+name = "XorRunTo1000"
+
+[[lean_lib]]
+name = "XorRunTo1500"
+
+[[lean_lib]]
+name = "XorRunTo2000"
+
+[[lean_lib]]
+name = "XorRunTo2500"
+
+[[lean_lib]]
+name = "XorRunTo3000"
+
+[[lean_lib]]
+name = "XorRunTo3500"
+
+[[lean_lib]]
+name = "XorRunTo4000"
+
+[[lean_lib]]
+name = "XorRunTo4500"
+
+[[lean_lib]]
+name = "XorRunTo5000"
+
+[[lean_lib]]
+name = "XorRunTo5500"
+
+[[lean_lib]]
+name = "XorRunTo6000"
+
+[[lean_lib]]
+name = "XorRunTo6500"
+
+[[lean_lib]]
+name = "XorRunTo7000"
+
+[[lean_lib]]
+name = "XorRunTo7500"
+
+[[lean_lib]]
+name = "XorRunTo8000"
+
+[[lean_lib]]
+name = "XorRunTo8500"
+
+[[lean_lib]]
+name = "XorRunTo9000"
+
+[[lean_lib]]
+name = "XorRunTo9500"
+
+[[lean_lib]]
+name = "XorRunTo10000"
+
+[[lean_lib]]
+name = "XorGridReplay"
+
+[[lean_lib]]
+name = "XorGridBounds"
+
+[[lean_lib]]
+name = "XorGridSigmoid"
+
+[[lean_lib]]
+name = "XorGridBatch"
+
+[[lean_lib]]
+name = "XorGridWords"
+
+[[lean_lib]]
+name = "XorGridStep"
+
+[[lean_lib]]
+name = "XorTenThousand"
