@@ -43,6 +43,10 @@ at every step. Each final prediction is within 0.034 of its target.
 reduce the loss by 99.3553% to 99.3554% and put every prediction
 within 0.011 of its target. The precision survey and replay benchmark
 describe how to reproduce the longer proof.
+[Exact-real convergence](SIGMOID_BACKPROP.md#exact-real-convergence)
+extends strict descent to every step. The loss tends to zero, the four
+predictions tend to the XOR targets and the magnitude of the hidden-to-output
+weight tends to infinity. Finite storage precludes indefinite strict descent.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion
