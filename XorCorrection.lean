@@ -11,7 +11,7 @@ noncomputable section
 
 def scale (n : ℕ) := Z n / ell n
 
-private theorem ell_next : Lim (fun n => ell n / ell (n+1)) 1 := by
+theorem ell_next : Lim (fun n => ell n / ell (n+1)) 1 := by
   have d : Lim (D ell) 0 := by
     refine (slow.div_atTop vt).congr' ?_
     filter_upwards [vt.eventually (eventually_gt_atTop 0)] with n hn
@@ -36,11 +36,12 @@ private theorem relative : Lim (fun n => D scale n / scale n) 0 := by
   field_simp
   ring
 
-theorem tracked : Lim (fun n => scale n * excess n) (147328/81) := by
-  have pos : ∀ᶠ n in atTop, 0 < scale n := by
-    filter_upwards [Zt.eventually (eventually_gt_atTop 0),ltTop.eventually (eventually_gt_atTop 0)]
-      with n hn he
-    exact div_pos hn he
+-- Multiplying by a slowly varying scale preserves the tracking limit.
+theorem track_scaled {scale f : SeqR} {c : ℝ}
+    (pos : ∀ᶠ n in atTop, 0 < scale n)
+    (relative : Lim (fun n => D scale n / scale n) 0)
+    (b : Lim (fun n => scale n*(D f n+f n)) c) :
+    Lim (fun n => scale n*f n) c := by
   have nx : Lim (fun n => scale (n+1)/scale n) 1 := by
     have h := (relative.div_atTop time_top).add_const 1
     rw [zero_add] at h
@@ -54,23 +55,29 @@ theorem tracked : Lim (fun n => scale n * excess n) (147328/81) := by
   rw [sub_zero] at k
   apply track (w := fun _ => 1) s_top (Eventually.of_forall fun _ => le_rfl)
     (by simpa using logs : Lim (fun n => 1 * D s n) 1) k zero_lt_one
-  have b : Lim (fun n => scale n*(D excess n+excess n)) (147328/81) := by
-    refine adjust forcing rfl fun n => ?_
-    unfold W scale Z
-    ring
   refine (nx.mul b).congr' ?_
   filter_upwards [pos] with n hn
   simp only [D]
   field_simp
   ring
 
-private theorem ratio : Lim (fun n : ℕ => log n/v n) (1/2) := by
+theorem tracked : Lim (fun n => scale n * excess n) (147328/81) := by
+  have pos : ∀ᶠ n in atTop, 0 < scale n := by
+    filter_upwards [Zt.eventually (eventually_gt_atTop 0),ltTop.eventually (eventually_gt_atTop 0)]
+      with n hn he
+    exact div_pos hn he
+  apply track_scaled pos relative
+  refine adjust forcing rfl fun n => ?_
+  unfold W scale Z
+  ring
+
+theorem ratio : Lim (fun n : ℕ => log n/v n) (1/2) := by
   have t := (XorReadout.relative.inv₀ (by norm_num)).sub (XorParameters.shift.div_atTop vt)
   refine adjust t (by norm_num) fun n => ?_
   change (v n/s n)⁻¹ - _ = _
   rw [inv_div,sub_div,sub_sub_cancel]
 
-private theorem logs_ratio : Lim (fun n : ℕ => ell n/log (log n)) 1 := by
+theorem logs_ratio : Lim (fun n : ℕ => ell n/log (log n)) 1 := by
   have t : Tendsto (fun n : ℕ => log (log n)) atTop atTop :=
     Real.tendsto_log_atTop.comp (Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop)
   have h := (XorParameters.shift₂.div_atTop t).add_const 1

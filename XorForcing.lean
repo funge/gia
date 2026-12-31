@@ -14,11 +14,11 @@ private theorem ij : Jet W I 8 (-36832/729) :=
   ((qj.mul ((Jet.fixed W 1).sub fj.coarse)).mul Bj.coarse).map
     (by norm_num) (by norm_num) fun _ => rfl
 
-private theorem bj : Jet W (fun n => v n*(time n*db n)) 4 (-18416/729) :=
+theorem bj : Jet W (fun n => v n*(time n*db n)) 4 (-18416/729) :=
   ((hj.sub (ij.smul 2)).add Jj.coarse).map
     (by norm_num) (by norm_num) fun n => (db_eq n).symm
 
-private theorem dj : Jet W (fun n => v n*(time n*du n)) 4 (-18416/729) :=
+theorem dj : Jet W (fun n => v n*(time n*du n)) 4 (-18416/729) :=
   (((ij.smul 3).sub hj).sub (Jj.coarse.smul 2)).map
     (by norm_num) (by norm_num) fun n => (du_eq n).symm
 
@@ -26,7 +26,7 @@ private theorem lj : Jet W lossV 36 (-18416/81) :=
   (((pj.mul Aj.coarse).add ((qj.smul 2).mul Bj.coarse)).sub
     (Gsmall.coarse.mul Cj.coarse)).map (by norm_num) (by norm_num) fun _ => rfl
 
-private theorem moved {r d : SeqR} {a b c e : ℝ}
+theorem moved {r d : SeqR} {a b c e : ℝ}
     (h : Jet V r 0 a) (p : Jet W (fun n => V n*r n) a b)
     (q : Jet W (fun n => v n*(time n*d n)) c e) (st : Step r d) :
     Jet W (move r d) (a*(2-c)) (b*(2-c)-a*e) := by

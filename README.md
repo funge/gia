@@ -64,6 +64,9 @@ at the hidden unit.
 [The next loss term](SIGMOID_BACKPROP.md#the-next-term-in-the-xor-loss)
 comes from the hidden layer. The four larger row corrections cancel,
 and nLₙ − 16.5 is asymptotic to (9208/81) log log n / (log n)⁴.
+[The scaled loss eventually decreases strictly](SIGMOID_BACKPROP.md#eventual-decrease-of-the-scaled-xor-loss).
+Lean also gives the leading coefficient 36832/81 for its one-step drop
+on the scale log log n / (n (log n)⁵).
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion
