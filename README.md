@@ -51,6 +51,9 @@ weight tends to infinity. Finite storage precludes indefinite strict descent.
 bounds exact-real loss by 50/(n + 190,000) after n ≥ 100,000 updates.
 A Lean calculator gives a sufficient step count for a chosen loss or
 absolute prediction error on all four inputs.
+[A matching lower bound](SIGMOID_BACKPROP.md#matching-lower-bound)
+establishes that the loss is Θ(1/n) and each absolute prediction error
+is Θ(1/√n) on this exact-real trajectory.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion
