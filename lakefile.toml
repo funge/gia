@@ -1071,3 +1071,12 @@ name = "XorLongPart17"
 
 [[lean_lib]]
 name = "XorLongPart18"
+
+[[lean_lib]]
+name = "XorDescentBounds"
+
+[[lean_lib]]
+name = "XorDescent"
+
+[[lean_lib]]
+name = "XorConvergence"

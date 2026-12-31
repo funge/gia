@@ -658,7 +658,8 @@ and 2,836, with two at the last step. The [regression](tests/XorHundredThousand.
 also compares the shared 10,000-step result and rejects a change to
 either half of a checkpoint.
 
-This finite result says nothing about convergence beyond the horizon.
+The [exact-real convergence proof](#exact-real-convergence) uses the final
+enclosure as its starting point.
 The stored path rounds each exact batch derivative once. Host tests cover
 multiplication and subtraction. Native sigmoid and gradient accumulation
 with internal rounding would need separate arithmetic contracts.
@@ -686,6 +687,85 @@ to reduce concurrent memory use.
 for j in $(seq 1 18); do
   lake build "XorLongPart${j}" || break
 done
+```
+
+## Exact-real convergence
+
+[Lean proves](XorConvergence.lean) that every exact-real update strictly
+decreases the summed loss, starting from the seven printed Figure 3
+parameters. Training uses all four Boolean examples, simultaneous gradient
+descent and the fixed learning rate 1/2 throughout. **The loss tends to
+zero**, and the predictions on 00, 01, 10 and 11 tend to 0, 1, 1 and 0.
+Each finite step still has positive loss. The strict comparison concerns
+the sum over the batch.
+
+| Theorem in `XorConvergence` | Conclusion |
+| --- | --- |
+| `descent`, `strict` | Every later iterate has lower loss than every earlier one. |
+| `entry`, `invariant` | The certified state at step 100,000 enters a region preserved by every subsequent update. |
+| `cubic` | For n ≥ 100,000, Lₙ₊₁ + Lₙ³ ≤ Lₙ. |
+| `loss_zero`, `prediction` | The limiting loss is zero and each prediction tends to its label. |
+| `readout_unbounded` | The absolute hidden-to-output weight tends to infinity. |
+| `stored_limit` | Any infinite sequence of seven 64-bit words has steps with equal or higher loss arbitrarily late. |
+
+### Why a fixed step keeps working
+
+Let d₀ and d₁ be the direct input weights, v the hidden-to-output weight,
+c the output bias and L the sum of four half-squared errors. Define
+
+```text
+S = 100 + d₀² + d₁² + v² + c².
+```
+
+The [one-step theorem](XorDescent.lean) takes any seven real parameters
+with L ≤ 1/5000 and LS ≤ 1/5. It proves both inequalities again after
+the update. This allows the output weights to grow as the errors shrink.
+At the end of the interval replay, the checked bounds |dᵢ| ≤ 10,
+|v| ≤ 20 and |c| ≤ 14 give S ≤ 896. The certified loss is below 1/5000,
+so both conditions hold. No further interval replay is needed.
+
+Write E for the squared length of the seven-parameter update and T for
+the dot product of the four output coefficients with their increments.
+
+1. The [sigmoid estimates](XorDescentBounds.lean) bound both the actual
+   change t of each output logit and its linear approximation u.
+   They give t² ≤ SE, u² ≤ SE and |t − u| ≤ SE/4. Pairing the
+   gradient with the update gives E ≤ L√(SE), so the logit changes
+   are small enough to use a local exponential bound.
+2. Summing the four loss estimates gives L′ ≤ L − 2E + (9/2)LSE ≤ L − E.
+   The error factor in the remainder lets the same estimate work even
+   when v grows.
+3. Each error has magnitude at most 1/50, so each logit has the correct
+   sign and magnitude at least 3. Pairing the update with the output
+   coefficients gives T ≥ (5/2)L. Cauchy–Schwarz gives T² ≤ SE.
+   Thus the growth S′ ≤ S + 2T + E is small enough that L′S′ ≤ LS.
+   Also L² ≤ SE and LS ≤ 1/5 imply E ≥ L³.
+
+The decreasing loss has a nonnegative limit. The cubic inequality forces
+that limit to satisfy ℓ + ℓ³ ≤ ℓ, hence ℓ = 0. Each squared error is at
+most twice the loss. As the predictions approach their labels, the two
+positive-class logits tend to positive infinity and the other two to
+negative infinity. Subtracting the latter pair from the former cancels
+the direct weights and output bias. The result is at most 4|v|, proving
+that the parameter vector cannot approach a finite point.
+
+### What changes with stored parameters
+
+A strictly decreasing loss would require a different seven-word state
+at every step. There are only finitely many such states. This argument
+applies to any infinite continuation with 64-bit words, including one
+starting after the 100,000 certified updates. It neither locates the
+first failure of strict decrease nor distinguishes a plateau from an
+increase. The exact-real argument makes no assumption about rounding
+or native execution.
+
+The [regression](tests/XorConvergence.lean) checks the transition between
+proofs, specializes descent at step 10¹² and checks the four limiting
+labels and the finite-storage result.
+
+```sh
+lake build XorConvergence
+lake env lean tests/XorConvergence.lean
 ```
 
 ## Reproduce the checks
