@@ -133,30 +133,33 @@ theorem three (x y z : ℝ) : (x+y+z)^2 ≤ 3*(x^2+y^2+z^2) := by
 
 -- D and H are the changes in the direct affine term and hidden input.
 -- V is the readout increment, E the squared length of the whole step.
-theorem geometry {D H V E v S : ℝ} (hD : D^2 ≤ 3*E) (hH : H^2 ≤ 3*E)
+theorem geometry_third {D H V E v S : ℝ} (hD : D^2 ≤ 3*E) (hH : H^2 ≤ 3*E)
     (hV : V^2 ≤ E) (hs : 100 + v^2 ≤ S) (x : ℝ) :
     let a := sigmoid x
     let b := sigmoid (x+H)
     let l := D + V*a + v*(slope a*H)
     let t := D + V*b + v*(b-a)
-    l^2 ≤ S*E ∧ t^2 ≤ S*E ∧ |t-l| ≤ S*E/4 := by
+    l^2 ≤ S*E ∧ t^2 ≤ S*E/3 ∧ |t-l| ≤ S*E/3/4 := by
   have he := (sq_nonneg _).trans hV
   have h (a u : ℝ) (ha : 0 < a ∧ a < 1) (hu : |u| ≤ 1/4*|H|) :
-      (D + V*a + v*u)^2 ≤ S*E := by
+      (D + V*a + v*u)^2 ≤ S*E/3 := by
     have h₁ := pow_le_pow_left₀ (abs_nonneg _) hu 2
     rw [sq_abs,mul_pow,sq_abs] at h₁
     have h₂ : u^2 ≤ 3/16 * E := by linarith
     have h₃ : (V*a)^2 ≤ E := by
       rw [mul_pow]
       exact (mul_le_of_le_one_right (sq_nonneg _) (by nlinarith [ha.1,ha.2])).trans hV
-    refine (three _ _ _).trans ?_
+    have weighted (a b c : ℝ) : (a+b+c)^2 ≤ 6*(a^2+b^2)+3/2*c^2 := by
+      linarith only [sq_nonneg (a-b),sq_nonneg (2*a+2*b-c)]
+    refine (weighted _ _ _).trans ?_
     rw [mul_pow v]
     linarith only [hD,h₃,he,mul_le_mul_of_nonneg_left h₂ (sq_nonneg v),
       mul_nonneg (sq_nonneg v) he,mul_le_mul_of_nonneg_right hs he]
   have hb := lipschitz x (x+H)
   have hr := remainder x (x+H)
   rw [add_sub_cancel_left] at hb hr
-  refine ⟨h _ _ (sigmoid_range _) ?_,h _ _ (sigmoid_range _) hb,?_⟩
+  have se := mul_nonneg ((by positivity : (0:ℝ) ≤ 100 + v^2).trans hs) he
+  refine ⟨(h _ _ (sigmoid_range _) ?_).trans (by linarith only [se]),h _ _ (sigmoid_range _) hb,?_⟩
   · rw [abs_mul]; exact mul_le_mul_of_nonneg_right (quarter _) (abs_nonneg _)
   · dsimp
     rw [show D + V*sigmoid (x+H) + v*(sigmoid (x+H)-sigmoid x) -
@@ -167,11 +170,23 @@ theorem geometry {D H V E v S : ℝ} (hD : D^2 ≤ 3*E) (hH : H^2 ≤ 3*E)
     rw [abs_mul,abs_mul]
     have av : |V| *(1/4*|H|) ≤ E := by
       linarith only [sq_nonneg (|V| - |H|),sq_abs V,sq_abs H,hV,hH,he]
-    have vs : 1 + |v| ≤ S/4 := by
-      linarith only [sq_nonneg (|v| - 2),sq_abs v,hs]
+    have vs : 1 + |v| ≤ S/12 := by
+      linarith only [sq_nonneg (|v| - 6),sq_abs v,hs]
     linarith only [av,mul_le_mul_of_nonneg_left hb (abs_nonneg V),
       mul_le_mul_of_nonneg_left (show |sigmoid (x+H)-sigmoid x-slope (sigmoid x)*H| ≤ E
         by linarith only [hr,hH,he]) (abs_nonneg v),mul_le_mul_of_nonneg_right vs he]
+
+theorem geometry {D H V E v S : ℝ} (hD : D^2 ≤ 3*E) (hH : H^2 ≤ 3*E)
+    (hV : V^2 ≤ E) (hs : 100 + v^2 ≤ S) (x : ℝ) :
+    let a := sigmoid x
+    let b := sigmoid (x+H)
+    let l := D + V*a + v*(slope a*H)
+    let t := D + V*b + v*(b-a)
+    l^2 ≤ S*E ∧ t^2 ≤ S*E ∧ |t-l| ≤ S*E/4 := by
+  obtain ⟨hl,ht,hr⟩ := geometry_third hD hH hV hs x
+  have he := (sq_nonneg _).trans hV
+  have se := mul_nonneg ((by positivity : (0:ℝ) ≤ 100 + v^2).trans hs) he
+  exact ⟨hl,ht.trans (by linarith only [se]),hr.trans (by linarith only [se])⟩
 
 theorem row {z y t l B : ℝ} (hy : y = 0 ∨ y = 1) (ht : t^2 ≤ B)
     (hr : |t-l| ≤ B/4) (hb : B ≤ 1/4) :
