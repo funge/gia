@@ -817,8 +817,8 @@ The [fixture](tests/XorRate.lean) checks both sides of a nonintegral
 threshold and the minimum count.
 
 These are upper bounds for the published parameters and fixed learning
-rate. The proof does not establish an optimal rate or extend the finite
-binary64 certificate beyond 100,000 updates.
+rate. The [lower bound](#matching-lower-bound) establishes the asymptotic
+order. The binary64 replay still ends after 100,000 updates.
 
 ### From logit margins to a reciprocal bound
 
@@ -850,6 +850,72 @@ Thus 50/L increases by at least one per step. It starts at or above
 290,000 at step 100,000, giving the stated rate by induction. The
 calculator evaluates rational expressions without simulating the
 remaining updates.
+
+## Matching lower bound
+
+**The reciprocal loss rate is asymptotically tight.** For the exact-real
+Figure 3 trajectory, [`XorTightRate.loss_theta`](XorTightRate.lean) proves
+Lₙ = Θ(1/n) in Lean. The result uses the printed initialization, summed
+half-squared loss and simultaneous updates with learning rate 1/2.
+For every n ≥ 100,000, set t = n + 190,000. Then
+
+```text
+200 exp(−14000) / t ≤ Lₙ ≤ 50 / t.
+```
+
+For each of the four Boolean inputs, let e be its absolute prediction
+error at step n. The proof gives the following bounds on that same step.
+
+```text
+100 exp(−14000) / t ≤ e² ≤ 100 / t.
+```
+
+So **every** input has error Θ(1/√n), including both positive examples.
+The lower constants are deliberately conservative. They give a positive
+floor for the scaled loss and errors but little numerical information
+about their actual sizes. For comparison, the 100,000-step replay gives
+nLₙ ≈ 17.0753 at that step. The proof leaves open whether nLₙ has a
+limit and what that limit would be. It makes no asymptotic claim about
+stored binary64 parameters.
+
+### Why the loss cannot fall faster
+
+1. [Symmetry](XorOrbit.lean) reduces the seven parameters to five real
+   coordinates. Write −d for both direct weights, −w for both hidden
+   weights, b for the hidden bias, −v for the readout weight and c for
+   the output bias. Lean proves equality with the full update at every
+   step. The two positive rows contribute separately to the gradient.
+2. [Separation](XorSeparation.lean) controls the effect of the unbounded
+   readout. Let a, f, g be the hidden activations on inputs with zero,
+   one and two set bits. Starting from the replay endpoint, v and w
+   stay positive and exp(w) ≥ c²/2. The sigmoid odds identities and
+   signed output margins then give v²(1 − a)f ≤ 25 and v²g ≤ 25.
+3. [The comparison argument](XorPotential.lean) uses a reference margin
+   m = log(t/400)/2. The upper loss bound puts every signed logit at
+   least at m. To bound the logits from above, track the quantity
+
+   ```text
+   P = (v − 4m)² + (c − 3m)² + 2(d − 2m)² + v(1 − a + f).
+   ```
+
+   The last term controls changes of the hidden activations. The two
+   mixed product bounds from separation keep the cross terms bounded.
+   With G = 4(v − 4m) + 3(c − 3m) + 4(d − 2m), the resulting inequality
+   is t(Pₙ₊₁ − Pₙ) ≤ 10000 − G/2. If G ≥ 20000 the quantity cannot
+   increase. Otherwise the three deviations and the one-step increase
+   are bounded explicitly. Induction gives P ≤ 49,000,000.
+4. [The final comparison](XorTightRate.lean) puts each signed logit
+   between m and m + 7000. At signed logit u the absolute error is
+   1/(1 + exp(u)). Substitution gives the lower bounds. Mathlib's
+   `IsTheta` then removes the fixed shift in t.
+
+The [regression](tests/XorTightRate.lean) checks the original optimization
+problem, the boundary at 100,000 updates and the four literal XOR labels.
+
+```sh
+lake build XorTightRate
+lake env lean tests/XorTightRate.lean
+```
 
 ## Reproduce the checks
 

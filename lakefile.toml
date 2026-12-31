@@ -1086,3 +1086,15 @@ name = "XorRateBounds"
 
 [[lean_lib]]
 name = "XorRate"
+
+[[lean_lib]]
+name = "XorOrbit"
+
+[[lean_lib]]
+name = "XorSeparation"
+
+[[lean_lib]]
+name = "XorPotential"
+
+[[lean_lib]]
+name = "XorTightRate"
