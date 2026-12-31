@@ -80,7 +80,7 @@ theorem eventually_below {b : ℝ} (hb : XorBalance.minimum < b) :
       linarith only [inc,this,ih]
     · linarith only [inc,small,h₃,div_le_div_of_nonneg_right h₁ (time_pos n).le]
 
-private theorem balanced {s : ℕ → ℕ} (hs : Tendsto s atTop atTop)
+theorem balanced {s : ℕ → ℕ} (hs : Tendsto s atTop atTop)
     {r : Profile} (hu : 0 ≤ r 3) (hv : 0 ≤ r 4)
     (hr : Tendsto (fun i => profile (s i)) atTop (𝓝 r)) : Balanced r := by
   apply minimize hu hv

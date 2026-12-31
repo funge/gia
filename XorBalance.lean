@@ -58,13 +58,14 @@ theorem minimize {r : Profile} (hu : 0 ≤ r 3) (hv : 0 ≤ r 4)
   unfold value minimum at h
   exact ⟨a' (by linarith),b' (by linarith),c' (by linarith),by linarith,by linarith⟩
 
+theorem eq_center {x c : ℝ} (e : weight x = c) : x = center c := by
+  rw [← e,center,weight,div_div_eq_mul_div,show 200 * exp x ^ 2 / 200 = exp x ^ 2 by ring,
+    sq,← Real.exp_add,Real.log_exp]
+  ring
+
 theorem Balanced.value_eq {r : Profile} (h : Balanced r) : value r = minimum := by
-  have inv {x c : ℝ} (e : weight x = c) : x = center c := by
-    rw [← e,center,weight,div_div_eq_mul_div,show 200 * exp x ^ 2 / 200 = exp x ^ 2 by ring,
-      sq,← Real.exp_add,Real.log_exp]
-    ring
   obtain ⟨a,b,c,u,v⟩ := h
-  rw [value,minimum,a,b,c,inv a,inv b,inv c,u,v]
+  rw [value,minimum,a,b,c,eq_center a,eq_center b,eq_center c,u,v]
   ring
 
 -- Squared update norm, with both copies of the direct and hidden weights.

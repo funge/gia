@@ -1005,6 +1005,80 @@ lake build XorLimit
 lake env lean tests/XorLimit.lean
 ```
 
+## Asymptotics of all seven parameters
+
+**All seven parameters diverge even as the loss tends to zero.** The
+four parameters feeding the output grow in magnitude like log n. The
+three feeding the hidden sigmoid grow more slowly, like log log n.
+Here n counts exact-real updates from the printed Figure 3 parameters
+and all logarithms are natural.
+
+For each coordinate, [`XorParameters.centered`](XorParameters.lean)
+proves that **parameter − leading term → offset**.
+[`XorParameters.rate`](XorParameters.lean) gives the corresponding
+limit after division by log n or log log n. Equal pairs occupy distinct
+slots in the original network.
+
+| Parameter | Slots | Leading term | Offset | Parameter − leading term at 100,000 | Offset rounded |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Direct input weights | 0, 1 | −log n | (log 9 + log 11)/2 | 2.265283 | 2.297560 |
+| Hidden input weights | 2, 3 | −4 log log n | log(10/9) | 0.687463 | 0.105361 |
+| Hidden bias | 4 | 2 log log n | log(2/5) | −1.223242 | −0.916291 |
+| Hidden-to-output weight | 5 | −2 log n | (log 4)/2 + log 9 + (log 11)/2 | 3.538664 | 4.089319 |
+| Output bias | 6 | (3/2) log n | −log 9 − (log 11)/2 | −3.304559 | −3.396172 |
+
+The last two columns are numerical illustrations. The finite values use
+the [certified endpoint](XorLongSeeds.lean) `seed18`, with each real
+endpoint divided by 2⁵⁷⁶ before subtracting the leading term. Both ends
+give the same displayed decimals. At 100,000 steps the hidden weight
+offset still differs from its limit by about 0.58. The limit theorem
+gives no step count for a specified offset accuracy. It concerns only
+the exact-real trajectory.
+
+### Why two logarithmic scales appear
+
+Use −d, −w, b, −v and c as in the [symmetry reduction](XorOrbit.lean).
+[The readout proof](XorReadout.lean) first recovers the unique limiting
+profile from the scaled loss proof. Subtracting (log t)/2 from each of
+x, y, z leaves limits −(log 4)/2, −(log 9)/2 and −(log 11)/2.
+The corrections v(1−a), vf and vg vanish. Solving the three logit
+equations then gives the offsets of −d, −v and c.
+
+For the hidden parameters set E = exp(b), F = exp(w−b) and
+R = (log t)², with t = n + 190,000. Write Δ for a one-step difference
+and r′ for E/F at the **next** step. [The discrete update](XorHidden.lean)
+has the exact form
+
+```text
+ΔE / ΔR = Aₙ − Bₙ r′       Aₙ → 2,      Bₙ → 9
+ΔF / ΔR = Cₙ − Dₙ / r′     Cₙ → 27/2,   Dₙ → 2.
+```
+
+These coefficients include the exponential difference quotient
+(exp(u)−1)/u, extended by 1 for a zero increment. The limits follow
+from the scaled row gradients, sigmoid odds and v/log t → 2.
+
+[The comparison proof](XorGrowth.lean) tests E − kF. When r′ ≥ k,
+the slope of E − kF relative to R is eventually bounded above by
+Aₙ + Dₙ − k(Bₙ + Cₙ). This bound tends to 4 − 45k/2. For k > 8/45
+it becomes strictly negative and stays bounded away from zero.
+Since R grows without bound, E − kF must fall below zero. Testing
+the next iterate also prevents a return to zero or above. The reverse
+comparison for k < 8/45 proves E/F → 8/45.
+
+Substitution gives ΔE/ΔR → 2/5. The same comparison with kR gives
+E/R → 2/5, hence EF/R² → 9/10. Taking logs recovers b and w because
+EF = exp(w). Replacing t by n leaves both logarithmic offsets unchanged.
+
+The [regression](tests/XorParameters.lean) projects the weights and
+biases directly from the original training definition and checks all
+seven rates in certificate order.
+
+```sh
+lake build XorParameters
+lake env lean tests/XorParameters.lean
+```
+
 ## Reproduce the checks
 
 ```sh

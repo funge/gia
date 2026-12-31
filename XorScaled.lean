@@ -100,7 +100,7 @@ theorem target_top : Tendsto target atTop atTop :=
   (Real.tendsto_log_atTop.comp (time_top.atTop_div_const (by norm_num : (0:ℝ) < 400))).atTop_div_const
     (by norm_num : (0:ℝ) < 2)
 
-private theorem speed :
+theorem speed :
     Tendsto (fun n => time n * (target (n+1)-target n)) atTop (𝓝 (1/2)) := by
   have h : Tendsto (fun n => (1:ℝ)/2 - (1/2)/time n) atTop (𝓝 (1/2)) := by
     simpa using (tendsto_const_nhds (x := (1:ℝ)/2) (f := atTop (α := ℕ))).sub
@@ -148,7 +148,7 @@ private theorem readout_top : Tendsto (fun n => (orbit n).v) atTop atTop := by
   obtain ⟨d,c,v,_,_⟩ := State.offsets (State.stable n hn) (tracks n hn)
   linarith only [d,c,v]
 
-private theorem last_small : Tendsto (fun n => (orbit n).v * (orbit n).g) atTop (𝓝 0) := by
+theorem last_small : Tendsto (fun n => (orbit n).v * (orbit n).g) atTop (𝓝 0) := by
   refine tendsto_const_nhds.squeeze' ((tendsto_const_nhds (x := (25:ℝ))).div_atTop readout_top) ?_ ?_
   · filter_upwards [eventually_ge_atTop 100000] with n hn
     exact mul_nonneg (State.stable n hn).vpos.le (LogisticModelInference.sigmoid_range _).1.le
@@ -190,7 +190,7 @@ theorem row_limit {s : ℕ → ℕ} (hs : Tendsto s atTop atTop)
   exact h₃.congr' (Eventually.of_forall fun i => by unfold mass; ring)
 
 -- Vanishing relative corrections follow from the divergent readout.
-private theorem divide {s : ℕ → ℕ} (hs : Tendsto s atTop atTop) {u : ℕ → ℝ} {c : ℝ}
+theorem divide {s : ℕ → ℕ} (hs : Tendsto s atTop atTop) {u : ℕ → ℝ} {c : ℝ}
     (hu : Tendsto (fun i => (orbit (s i)).v * u i) atTop (𝓝 c)) :
     Tendsto u atTop (𝓝 0) := by
   refine (hu.div_atTop (readout_top.comp hs)).congr' ?_
