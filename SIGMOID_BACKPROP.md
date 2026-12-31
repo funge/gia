@@ -1209,20 +1209,37 @@ a single decrease. The proof therefore returns to the discrete updates.
 
 ### When does the decrease start?
 
-The theorem supplies no explicit N. The original loss Lₙ decreases
-at every update, but the scaled loss starts at zero and rises on the
-first step. The [80-digit Decimal replay](experiments/sigmoid_xor/check_scaled.py)
-observes a single peak in the first 100,000 updates, at **step 19,558**
-with Sₙ ≈ 17.34025384876419. It observes a strict decrease on every
-subsequent step through 100,000. This finite numerical observation
-does not certify the peak or exclude another turn before the proven
-decreasing tail. The infinite-run results concern exact-real training
-only.
+**The unique maximum occurs after 19,558 updates.** For this exact-real
+run, Sₙ increases strictly through that point and decreases strictly from
+there on. This result combines a Lean proof and an external interval
+argument. The eventual decrease theorem by itself gives no explicit N.
+
+[Lean verifies](XorPeakFinite.lean) every consecutive comparison from
+step 0 through step 100,000. In particular, `XorPeak.rising`,
+`XorPeak.falling` and `XorPeak.unique_finite` establish both sides and
+uniqueness on that prefix. The [regression](tests/XorPeak.lean) uses the
+original seven parameters and training rule. For scale, the independent
+[Decimal replay](experiments/sigmoid_xor/check_scaled.py) gives a peak
+near 17.34025384876419 and neighboring changes of about
++8.41 × 10⁻¹⁰ and −2.77 × 10⁻¹⁰.
+
+For the infinite extension, [the proof and reproduction instructions](experiments/sigmoid_xor/PEAK.md)
+start at the decimal box in `XorPeak.restart`. An external checker
+encloses the discrete updates until a set of inequalities becomes
+invariant. [Lean verifies the comparison lemma](XorPeakBarrier.lean)
+that preserves the two loss bounds given local estimates.
+`XorPeak.global_of_afterReplay` takes strict decrease from step 100,000
+as an explicit premise. The interval estimates and their connection to
+the training recurrence are outside the Lean kernel. The result makes
+no assertion about a binary64-stored trajectory.
 
 ```sh
-lake build XorScaledDescent
+lake build XorScaledDescent XorPeakBarrier
 lake env lean tests/XorScaledDescent.lean
+lake env lean tests/XorPeak.lean
 python3 -B experiments/sigmoid_xor/check_scaled.py
+clang++ -std=c++20 -O2 -ffp-contract=off experiments/sigmoid_xor/check_peak.cpp -o /tmp/xorpeak
+/tmp/xorpeak
 ```
 
 ## Reproduce the checks
