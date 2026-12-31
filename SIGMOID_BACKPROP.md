@@ -729,10 +729,10 @@ the dot product of the four output coefficients with their increments.
 
 1. The [sigmoid estimates](XorDescentBounds.lean) bound both the actual
    change t of each output logit and its linear approximation u.
-   They give t² ≤ SE, u² ≤ SE and |t − u| ≤ SE/4. Pairing the
+   They give t² ≤ SE/3, u² ≤ SE and |t − u| ≤ SE/12. Pairing the
    gradient with the update gives E ≤ L√(SE), so the logit changes
    are small enough to use a local exponential bound.
-2. Summing the four loss estimates gives L′ ≤ L − 2E + (9/2)LSE ≤ L − E.
+2. Summing the four loss estimates gives L′ ≤ L − 2E + (3/2)LSE ≤ L − E.
    The error factor in the remainder lets the same estimate work even
    when v grows.
 3. Each error has magnitude at most 1/50, so each logit has the correct
@@ -767,6 +767,89 @@ labels and the finite-storage result.
 lake build XorConvergence
 lake env lean tests/XorConvergence.lean
 ```
+
+## Certified convergence rate
+
+For the same exact-real trajectory, [`XorRate.loss_bound`](XorRate.lean)
+and `prediction_bound` hold after **every n ≥ 100,000 total updates**.
+Write Lₙ for the summed half-squared loss and eₙ for the largest absolute
+prediction error on the four Boolean inputs.
+
+```text
+Lₙ ≤ 50 / (n + 190000)
+eₙ ≤ √(100 / (n + 190000))
+```
+
+The table gives sufficient counts. Training may reach the target earlier.
+The guarantee persists through every later step, even without assuming
+that the individual errors decrease monotonically.
+
+| Target | Total updates | Additional updates after 100,000 |
+| --- | ---: | ---: |
+| Lₙ ≤ 10⁻⁴ | 310,000 | 210,000 |
+| Lₙ ≤ 10⁻⁶ | 49,810,000 | 49,710,000 |
+| eₙ ≤ 0.01 | 810,000 | 710,000 |
+| eₙ ≤ 0.001 | 99,810,000 | 99,710,000 |
+| eₙ ≤ 0.0001 | 9,999,810,000 | 9,999,710,000 |
+
+For comparison, at n = 100,000 the uniform error bound is about
+0.01857. The direct interval evaluation puts each individual error
+below 0.011 at that particular step. The uniform estimate trades some
+precision for a guarantee covering all subsequent steps.
+
+The [calculator](experiments/sigmoid_xor/Rate.lean) accepts a positive
+integer numerator and denominator. For example, to request 1/1000
+for each metric, run
+
+```sh
+lake build XorRate
+lake env lean --run experiments/sigmoid_xor/Rate.lean 1 1000
+lake env lean tests/XorRate.lean
+```
+
+For positive rational ε, `lossSteps ε` rounds 50/ε − 190,000 up to
+the next integer, with a minimum of 100,000. The theorem
+`lossSteps_le_iff` proves this is the first step covered by the displayed
+loss bound for that tolerance. Since each squared error is at most twice
+the loss, `predictionSteps ε` applies the same calculator to ε²/2.
+Theorems `loss_after` and `prediction_after` justify both results.
+The [fixture](tests/XorRate.lean) checks both sides of a nonintegral
+threshold and the minimum count.
+
+These are upper bounds for the published parameters and fixed learning
+rate. The proof does not establish an optimal rate or extend the finite
+binary64 certificate beyond 100,000 updates.
+
+### From logit margins to a reciprocal bound
+
+The original cubic decrement alone gives an inverse square-root bound on
+loss. The stronger estimate uses the fact that the output logits must
+move farther from zero as the predictions approach their labels.
+Using S, E and T from the [descent proof](#why-a-fixed-step-keeps-working),
+define
+
+```text
+m(L) = 13/4 − log(5800 L)/2.
+```
+
+At step 100,000 the interval certificate gives L ≤ 1/5800 and S ≤ 896,
+so S ≤ 85 m(L)². The [margin estimate](XorRateBounds.lean) gives
+T ≥ (m(L) + 1/2)L. The extra half unit allows for the change in the
+weights during a discrete step. In detail, the proof uses
+2L(m(L′) − m(L)) ≥ L − L′ and (3/4)LS(m(L) + 1/2) ≤ 9/20 to show
+2T + E ≤ 85(m(L′)² − m(L)²). This preserves the bound on S.
+
+Combining T² ≤ SE with the margin and readout bounds gives E ≥ L²/85.
+Since LS ≤ 1/5, the [one-step estimate](XorDescent.lean) yields
+
+```text
+L − L′ ≥ (2 − (3/2)LS) E ≥ (17/10) E ≥ L²/50.
+```
+
+Thus 50/L increases by at least one per step. It starts at or above
+290,000 at step 100,000, giving the stated rate by induction. The
+calculator evaluates rational expressions without simulating the
+remaining updates.
 
 ## Reproduce the checks
 

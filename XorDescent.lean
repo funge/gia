@@ -92,8 +92,8 @@ private theorem readout (p : Point) (i : Fin 4) : lin p (top p) i = z p i := by
 
 private theorem controls (p d : Point) (i : Fin 4) :
     (lin p d i)^2 ≤ sizeSq p * energy d ∧
-    (z (p+d) i - z p i)^2 ≤ sizeSq p * energy d ∧
-    |z (p+d) i - z p i - lin p d i| ≤ sizeSq p * energy d / 4 := by
+    (z (p+d) i - z p i)^2 ≤ sizeSq p * energy d / 3 ∧
+    |z (p+d) i - z p i - lin p d i| ≤ sizeSq p * energy d / 3 / 4 := by
   have hD : (aff d i)^2 ≤ 3*energy d := by
     rw [expand]
     unfold aff dot
@@ -119,19 +119,7 @@ private theorem controls (p d : Point) (i : Fin 4) :
     simp [z,logit,aff,dot,add_mul,Finset.sum_add_distrib]
     ring
   rw [hz,ha]
-  exact geometry hD hH hv hs (pre p i)
-
-private theorem outward (p : Point) (hp : Safe p) :
-    5/2 * L p ≤ pairing (move p) (top p) := by
-  have h : ∑ i, 5/2 * err (z p i) (Y i) ≤
-      ∑ i, -(delta (z p i) (Y i) * lin p (top p) i) := by
-    apply Finset.sum_le_sum
-    intro i _
-    rw [readout,← neg_mul]
-    apply (output (label i)).2.2.1
-    exact (error_le p i).trans (by linarith only [hp.1])
-  rw [← Finset.mul_sum,total,Finset.sum_neg_distrib,work] at h
-  linarith
+  exact geometry_third hD hH hv hs (pre p i)
 
 -- A priori bound on the step, before using the local output estimate.
 private theorem small (p : Point) (hp : Safe p) :
@@ -156,21 +144,44 @@ private theorem small (p : Point) (hp : Safe p) :
   nlinarith only [bs,h₁,h₂,sq_nonneg (b-1/5)]
 
 private theorem decrease (p : Point) (hp : Safe p) :
-    L (p + move p) ≤ L p - energy (move p) := by
+    L (p + move p) ≤ L p - (2 - 3/2 * L p * sizeSq p) * energy (move p) := by
   let d := move p
   have h : ∑ i, err (z (p+d) i) (Y i) ≤
       ∑ i, (err (z p i) (Y i) + 2*(delta (z p i) (Y i)*lin p d i) +
-        9/2 * err (z p i) (Y i) * (sizeSq p * energy d)) := by
+        9/2 * err (z p i) (Y i) * (sizeSq p * energy d / 3)) := by
     apply Finset.sum_le_sum
     intro i _
     obtain ⟨_,ht,hr⟩ := controls p d i
-    simpa only [add_sub_cancel] using row (z := z p i) (label i) ht hr (small p hp)
+    simpa only [add_sub_cancel] using row (z := z p i) (label i) ht hr
+      (by linarith only [small p hp] : sizeSq p * energy (move p) / 3 ≤ 1/4)
   rw [total,Finset.sum_add_distrib,Finset.sum_add_distrib,← Finset.sum_mul,
     ← Finset.mul_sum,← Finset.mul_sum,total,work] at h
-  have he : 0 ≤ energy d := by rw [expand]; positivity
-  change L (p+d) ≤ L p - energy d
-  change 2*L (p+d) ≤ 2*L p + 2*(-2*energy d) + 9/2*(2*L p)*(sizeSq p*energy d) at h
-  linarith only [h,he,mul_le_mul_of_nonneg_right hp.2 he]
+  change 2*L (p+d) ≤ 2*L p + 2*(-2*energy d) + 9/2*(2*L p)*(sizeSq p*energy d/3) at h
+  change L (p+d) ≤ L p - (2 - 3/2 * L p * sizeSq p) * energy d
+  linarith only [h]
+
+/-- Quantitative one-step estimates for a supplied lower bound on the
+error-weighted logit margins. E is the squared length of the update,
+T its inner product with the current readout coefficients. -/
+theorem progress (p : Point) (hp : Safe p) (c : ℝ)
+    (hc : ∀ i, c * (predict p (X i) - Y i)^2 ≤
+      -delta (logit p (X i)) (Y i) * logit p (X i)) :
+    let q := SigmoidStep.step (1/2) .sum X Y p
+    ∃ E T : ℝ, 0 ≤ E ∧ c * L p ≤ T ∧ T^2 ≤ sizeSq p * E ∧
+      L q ≤ L p - (2 - 3/2 * L p * sizeSq p) * E ∧
+      sizeSq q ≤ sizeSq p + 2*T + E := by
+  have h : ∑ i, c * err (z p i) (Y i) ≤
+      ∑ i, -(delta (z p i) (Y i) * lin p (top p) i) := by
+    apply Finset.sum_le_sum
+    intro i _
+    rw [readout,← neg_mul]
+    exact hc i
+  rw [← Finset.mul_sum,total,Finset.sum_neg_distrib,work] at h
+  have eq : SigmoidStep.step (1/2) .sum X Y p = p + move p := by
+    rw [SigmoidStep.step,move,neg_smul,sub_eq_add_neg]
+  rw [eq]
+  exact ⟨energy (move p),pairing (move p) (top p),by rw [expand]; positivity,
+    by linarith only [h],cauchy _ _,decrease p hp,growth _ _⟩
 
 private theorem maintain {l s t e l' s' : ℝ}
     (hl : 0 < l) (hs : 100 ≤ s) (hp : l*s ≤ 1/5) (hlow : l ≤ 1/5000)
@@ -194,11 +205,10 @@ full-batch update preserves both conditions and removes at least L³. -/
 theorem step (p : Point) (hp : Safe p) :
     let q := SigmoidStep.step (1/2) .sum X Y p
     Safe q ∧ L q + (L p)^3 ≤ L p := by
-  have eq : SigmoidStep.step (1/2) .sum X Y p = p + move p := by
-    rw [SigmoidStep.step,move,neg_smul,sub_eq_add_neg]
-  rw [eq]
-  exact maintain (positive p) (by unfold sizeSq; nlinarith) hp.2 hp.1 (outward p hp)
-    (by rw [expand]; positivity) (cauchy p (move p)) (positive _) (decrease p hp) (growth _ _)
+  obtain ⟨E,T,he,ht,hc,hd,hg⟩ := progress p hp (5/2) fun i =>
+    (output (z := z p i) (label i)).2.2.1 ((error_le p i).trans (by linarith only [hp.1]))
+  exact maintain (positive p) (by unfold sizeSq; nlinarith) hp.2 hp.1 ht he hc
+    (positive _) (hd.trans (by linarith only [he,mul_le_mul_of_nonneg_right hp.2 he])) hg
 
 end
 end GeneralizedIntervalArithmetic.XorDescent

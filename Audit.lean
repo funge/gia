@@ -1,3 +1,4 @@
+import XorRate
 import XorConvergence
 import XorHundredThousand
 import XorTenThousand
@@ -2400,6 +2401,18 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.XorConvergence.prediction
 #audit_axioms GeneralizedIntervalArithmetic.XorConvergence.readout_unbounded
 #audit_axioms GeneralizedIntervalArithmetic.XorConvergence.stored_limit
+#audit_axioms GeneralizedIntervalArithmetic.XorDescentBounds.geometry_third
+#audit_axioms GeneralizedIntervalArithmetic.XorDescent.progress
+#audit_axioms GeneralizedIntervalArithmetic.XorConvergence.entry_bounds
+#audit_axioms GeneralizedIntervalArithmetic.XorRateBounds.margin
+#audit_axioms GeneralizedIntervalArithmetic.XorRateBounds.propagate
+#audit_axioms GeneralizedIntervalArithmetic.XorRate.invariant
+#audit_axioms GeneralizedIntervalArithmetic.XorRate.quadratic
+#audit_axioms GeneralizedIntervalArithmetic.XorRate.loss_bound
+#audit_axioms GeneralizedIntervalArithmetic.XorRate.prediction_bound
+#audit_axioms GeneralizedIntervalArithmetic.XorRate.lossSteps_le_iff
+#audit_axioms GeneralizedIntervalArithmetic.XorRate.loss_after
+#audit_axioms GeneralizedIntervalArithmetic.XorRate.prediction_after
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.enclosed
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.linked
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.checked

@@ -22,9 +22,9 @@ private theorem cap {a : XorGrid.I} {x : ℝ} (h : Enc P a x) (n : ℕ)
 
 set_option maxRecDepth 64000 in
 set_option maxHeartbeats 4000000 in
-private theorem low : L (model 100000) ≤ 1/5000 := by
-  have h : lastLoss.2 * 5000 ≤ (scale P:ℤ) := by decide +kernel
-  have hr : (lastLoss.2:ℝ) * 5000 ≤ (scale P:ℝ) := by exact_mod_cast h
+private theorem low : L (model 100000) ≤ 1/5800 := by
+  have h : lastLoss.2 * 5800 ≤ (scale P:ℤ) := by decide +kernel
+  have hr : (lastLoss.2:ℝ) * 5800 ≤ (scale P:ℝ) := by exact_mod_cast h
   refine (XorGrid.ends XorHundredThousand.narrow.1).2.trans ?_
   unfold XorGrid.val
   rw [div_le_div_iff₀ (pos _) (by norm_num),one_mul]
@@ -32,7 +32,7 @@ private theorem low : L (model 100000) ≤ 1/5000 := by
 
 /-- The checked end of the replay lies inside the invariant region.
 Only coarse integer bounds on the four readout parameters are needed. -/
-theorem entry : Safe (model 100000) := by
+theorem entry_bounds : L (model 100000) ≤ 1/5800 ∧ sizeSq (model 100000) ≤ 896 := by
   have h := XorHundredThousand.enclosed 100000
   rw [XorHundredThousand.linked] at h
   have hd (i : Fin 2) := cap (h.1 i) 10 (by decide +kernel) (by decide +kernel)
@@ -42,7 +42,12 @@ theorem entry : Safe (model 100000) := by
     unfold sizeSq
     norm_num at hd hv hc
     linarith only [hd 0,hd 1,hv,hc]
-  exact ⟨low,(mul_le_mul low hs (by unfold sizeSq; positivity) (by norm_num)).trans (by norm_num)⟩
+  exact ⟨low,hs⟩
+
+theorem entry : Safe (model 100000) := by
+  obtain ⟨hl,hs⟩ := entry_bounds
+  exact ⟨hl.trans (by norm_num),
+    (mul_le_mul hl hs (by unfold sizeSq; positivity) (by norm_num)).trans (by norm_num)⟩
 
 private theorem advance (n : ℕ) (h : Safe (model n)) :
     Safe (model (n+1)) ∧ L (model (n+1)) + L (model n)^3 ≤ L (model n) := by

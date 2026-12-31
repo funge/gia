@@ -1080,3 +1080,9 @@ name = "XorDescent"
 
 [[lean_lib]]
 name = "XorConvergence"
+
+[[lean_lib]]
+name = "XorRateBounds"
+
+[[lean_lib]]
+name = "XorRate"

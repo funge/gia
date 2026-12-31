@@ -47,6 +47,10 @@ describe how to reproduce the longer proof.
 extends strict descent to every step. The loss tends to zero, the four
 predictions tend to the XOR targets and the magnitude of the hidden-to-output
 weight tends to infinity. Finite storage precludes indefinite strict descent.
+[The certified convergence rate](SIGMOID_BACKPROP.md#certified-convergence-rate)
+bounds exact-real loss by 50/(n + 190,000) after n ≥ 100,000 updates.
+A Lean calculator gives a sufficient step count for a chosen loss or
+absolute prediction error on all four inputs.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion
