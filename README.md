@@ -57,6 +57,10 @@ is Θ(1/√n) on this exact-real trajectory.
 [The exact leading coefficient](SIGMOID_BACKPROP.md#the-limit-of-the-scaled-loss)
 is 33/2. Lean proves that n times the summed loss tends to 16.5 and
 identifies the contribution of each example.
+[All seven parameters](SIGMOID_BACKPROP.md#asymptotics-of-all-seven-parameters)
+diverge in magnitude. Lean proves the limiting offsets after subtracting
+the leading terms, proportional to log n at the output and log log n
+at the hidden unit.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion

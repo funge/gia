@@ -1107,3 +1107,15 @@ name = "XorScaled"
 
 [[lean_lib]]
 name = "XorLimit"
+
+[[lean_lib]]
+name = "XorGrowth"
+
+[[lean_lib]]
+name = "XorReadout"
+
+[[lean_lib]]
+name = "XorHidden"
+
+[[lean_lib]]
+name = "XorParameters"
