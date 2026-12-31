@@ -54,6 +54,9 @@ absolute prediction error on all four inputs.
 [A matching lower bound](SIGMOID_BACKPROP.md#matching-lower-bound)
 establishes that the loss is Θ(1/n) and each absolute prediction error
 is Θ(1/√n) on this exact-real trajectory.
+[The exact leading coefficient](SIGMOID_BACKPROP.md#the-limit-of-the-scaled-loss)
+is 33/2. Lean proves that n times the summed loss tends to 16.5 and
+identifies the contribution of each example.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion
