@@ -874,9 +874,9 @@ So **every** input has error Θ(1/√n), including both positive examples.
 The lower constants are deliberately conservative. They give a positive
 floor for the scaled loss and errors but little numerical information
 about their actual sizes. For comparison, the 100,000-step replay gives
-nLₙ ≈ 17.0753 at that step. The proof leaves open whether nLₙ has a
-limit and what that limit would be. It makes no asymptotic claim about
-stored binary64 parameters.
+nLₙ ≈ 17.0753 at that step. The [limit proof](#the-limit-of-the-scaled-loss)
+determines the leading coefficient for exact-real training. There is
+no asymptotic claim here about stored binary64 parameters.
 
 ### Why the loss cannot fall faster
 
@@ -915,6 +915,94 @@ problem, the boundary at 100,000 updates and the four literal XOR labels.
 ```sh
 lake build XorTightRate
 lake env lean tests/XorTightRate.lean
+```
+
+## The limit of the scaled loss
+
+**Lean proves that nLₙ tends to 33/2 = 16.5.** Here n counts all updates
+from the printed Figure 3 initialization. Training uses exact reals,
+learning rate 1/2 and the sum of four half-squared errors. Equivalently,
+Lₙ is asymptotic to 16.5/n.
+
+[`XorLimit.row`](XorLimit.lean) gives a limit for each input separately.
+For a prediction with absolute error e, its contribution to nLₙ is ne²/2.
+The middle column below is illustrative, rounded from the exact-real
+replay endpoint. The last column gives the proved limits.
+
+| Input | ne²/2 at n = 100,000 | Limit of ne²/2 |
+| --- | ---: | ---: |
+| 00 | 2.088249 | 2 |
+| 01 | 4.652196 | 9/2 |
+| 10 | 4.652196 | 9/2 |
+| 11 | 5.682610 | 11/2 |
+| **Sum** | **17.075252** | **33/2** |
+
+The sum counts both mixed inputs. Reporting the mean loss on this
+same trajectory divides the limit by four, giving 33/8. Changing
+the training objective to the mean would change the update rule.
+
+### How the constant is determined
+
+Keep the comparison variables t = n + 190,000 and m = log(t/400)/2
+from the lower bound. Write x, y and z for the signed logits on 00,
+either mixed input and 11. Each is positive when its classification is
+correct. The [scaled update proof](XorScaled.lean) tracks five bounded
+quantities
+
+```text
+r₀ = x − m,    r₁ = y − m,    r₂ = z − m,    U = v(1 − a),    V = vf.
+```
+
+For any subsequence along which these five quantities converge, denote
+their limits by the same letters. A row with offset r contributes
+200 exp(−2r) in the limit of t times its half-squared error. Call the
+three resulting values A, B and C. The scaled gradient factors have
+the same limits. In particular the limits of t times the changes in
+v, c and d are A, −A + 2B − C and C − B, respectively.
+
+[The balance calculation](XorBalance.lean) uses the auxiliary quantity
+
+```text
+F = tL + 4(v − 4m) + 3(c − 3m) + 4(d − 2m).
+```
+
+The one-step estimate bounds t times the change in F from above. Along
+the subsequence that upper bound tends to
+
+```text
+−2 [(A − 2)² + (−A + 2B − C − 3/2)² + 2(C − B − 1)²
+    + (UA − 2VB)² + 2(VB)²].
+```
+
+The final two squares retain the hidden bias and both hidden weights.
+The expression vanishes only when A = 2, B = 9/2, C = 11/2 and U = V = 0.
+This balance also minimizes the limiting value of F. The proof uses the
+tangent inequality for the exponential at each of the three offsets.
+
+### Why the full sequence converges
+
+[The last step](XorLimit.lean) rules out repeated excursions above the
+minimum. Compactness gives a uniform negative upper bound on t times
+the change in F whenever F stays a fixed amount above the minimum and
+n is sufficiently large. If F stayed there forever, the accumulated
+decrease would contradict its lower bound. Once F falls below a smaller
+threshold, the eventual upper bound 1/t on a single increase prevents
+it from crossing the larger threshold again.
+
+Consequently every limiting set of five coordinates gives the same
+three row contributions. Replacing t with n preserves the limits
+because each unscaled row loss tends to zero. Summing the four rows
+proves [`XorLimit.scaled_loss`](XorLimit.lean). The theorem gives no
+explicit step count for closeness to 16.5 and does not require nLₙ
+to approach the limit monotonically.
+
+The [regression](tests/XorLimit.lean) fixes the historical objective and
+step size, verifies the squared error constants 4, 9, 9, 11 and checks
+the mean on the same trajectory.
+
+```sh
+lake build XorLimit
+lake env lean tests/XorLimit.lean
 ```
 
 ## Reproduce the checks

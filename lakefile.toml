@@ -1098,3 +1098,12 @@ name = "XorPotential"
 
 [[lean_lib]]
 name = "XorTightRate"
+
+[[lean_lib]]
+name = "XorBalance"
+
+[[lean_lib]]
+name = "XorScaled"
+
+[[lean_lib]]
+name = "XorLimit"

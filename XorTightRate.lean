@@ -14,33 +14,34 @@ noncomputable section
 def time (n : ℕ) : ℝ := n + 190000
 def target (n : ℕ) := log (time n / 400) / 2
 
-private theorem time_pos (n : ℕ) : 0 < time n := by unfold time; positivity
+theorem time_pos (n : ℕ) : 0 < time n := by unfold time; positivity
 
-private theorem normalize (n : ℕ) : time n = 400*exp (target n)^2 := by
+theorem normalize (n : ℕ) : time n = 400*exp (target n)^2 := by
   have := time_pos n
   rw [sq,← Real.exp_add,show target n + target n = log (time n / 400)
     by unfold target; ring,Real.exp_log (by positivity)]
   ring
 
-private theorem motion (n : ℕ) :
+theorem log_step (a b : ℕ) : 2*time b*(target a-target b) ≤ time a-time b := by
+  have u := time_pos a
+  have v := time_pos b
+  have k := Real.log_le_sub_one_of_pos (div_pos u v)
+  rw [Real.log_div u.ne' v.ne'] at k
+  have k' := mul_le_mul_of_nonneg_right k v.le
+  rw [sub_mul,sub_mul,div_mul_cancel₀ _ v.ne'] at k'
+  unfold target
+  rw [Real.log_div u.ne' (by norm_num),Real.log_div v.ne' (by norm_num)]
+  linarith only [k']
+
+theorem motion (n : ℕ) :
     1/4 ≤ time n * (target (n+1)-target n) ∧
     time n * (target (n+1)-target n) ≤ 1/2 ∧ target (n+1)-target n ≤ 1 := by
   have h : 1 ≤ time n := by unfold time; linarith [(Nat.cast_nonneg (α := ℝ) n)]
   have p := time_pos n
   have q := time_pos (n+1)
   have e : time (n+1) = time n + 1 := by unfold time; push_cast; ring
-  have step (a b : ℕ) : 2*time b*(target a-target b) ≤ time a-time b := by
-    have u := time_pos a
-    have v := time_pos b
-    have k := Real.log_le_sub_one_of_pos (div_pos u v)
-    rw [Real.log_div u.ne' v.ne'] at k
-    have k' := mul_le_mul_of_nonneg_right k v.le
-    rw [sub_mul,sub_mul,div_mul_cancel₀ _ v.ne'] at k'
-    unfold target
-    rw [Real.log_div u.ne' (by norm_num),Real.log_div v.ne' (by norm_num)]
-    linarith only [k']
-  have l := step n (n+1)
-  have u := step (n+1) n
+  have l := log_step n (n+1)
+  have u := log_step (n+1) n
   rw [e] at l u
   have d : 0 ≤ target (n+1)-target n := by
     apply le_of_mul_le_mul_left _ q
@@ -59,12 +60,12 @@ private theorem below {u : ℝ} {n : ℕ} (h : time n * err u ^ 2 ≤ 100) : tar
   have := exp_pos u
   nlinarith [sq_nonneg (exp (target n) - (1+exp u)/2)]
 
-private theorem upper (n : ℕ) (hn : 100000 ≤ n) :
+theorem upper (n : ℕ) (hn : 100000 ≤ n) :
     time n * L (orbit n).point ≤ 50 := by
   rw [exact_run,mul_comm]
   exact (le_div_iff₀ (time_pos n)).mp (XorRate.loss_bound n hn)
 
-private theorem tracks (n : ℕ) (hn : 100000 ≤ n) : (orbit n).Target (target n) := by
+theorem tracks (n : ℕ) (hn : 100000 ≤ n) : (orbit n).Target (target n) := by
   have h := upper n hn
   rw [State.batch] at h
   have h₀ (x : ℝ) := mul_nonneg (time_pos n).le (sq_nonneg x)
@@ -102,7 +103,7 @@ theorem bounded (n : ℕ) (hn : 100000 ≤ n) :
     rw [add_sub_cancel] at h
     exact h
 
-private theorem caps (n : ℕ) (hn : 100000 ≤ n) :
+theorem caps (n : ℕ) (hn : 100000 ≤ n) :
     (orbit n).x ≤ target n + 7000 ∧ (orbit n).y ≤ target n + 7000 ∧
     (orbit n).z ≤ target n + 7000 := by
   have s := State.stable n hn

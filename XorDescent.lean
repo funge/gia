@@ -160,6 +160,18 @@ private theorem decrease (p : Point) (hp : Safe p) :
   change L (p+d) ≤ L p - (2 - 3/2 * L p * sizeSq p) * energy d
   linarith only [h]
 
+/-- Retain the squared length of the actual step for asymptotic estimates. -/
+theorem decrease_sq (p : Point) (hp : Safe p) :
+    let q := SigmoidStep.step (1/2) .sum X Y p
+    let d := q - p
+    L q ≤ L p - (2 - 3/2 * L p * sizeSq p) *
+      (d.1 0^2 + d.1 1^2 + d.2.1 0 0^2 + d.2.1 0 1^2 +
+        d.2.2.1 0^2 + d.2.2.2.1 0^2 + d.2.2.2.2^2) := by
+  have eq : SigmoidStep.step (1/2) .sum X Y p = p + move p := by
+    rw [SigmoidStep.step,move,neg_smul,sub_eq_add_neg]
+  simp only [eq,add_sub_cancel_left,← expand]
+  exact decrease p hp
+
 /-- Quantitative one-step estimates for a supplied lower bound on the
 error-weighted logit margins. E is the squared length of the update,
 T its inner product with the current readout coefficients. -/
