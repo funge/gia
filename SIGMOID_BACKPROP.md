@@ -1079,6 +1079,92 @@ lake build XorParameters
 lake env lean tests/XorParameters.lean
 ```
 
+## The next term in the XOR loss
+
+For the same exact-real training run, [`XorCorrection.next_order`](XorCorrection.lean)
+proves the limit
+
+```text
+(log n)⁴ / log log n · (nLₙ − 33/2)  →  9208/81.
+```
+
+Equivalently, the summed half-squared loss has the expansion
+
+```text
+Lₙ = 33/(2n) + (9208/81) · log log n / (n (log n)⁴)
+             + o(log log n / (n (log n)⁴)).
+```
+
+Here n counts updates from the printed parameters, the learning rate
+is 1/2 and the logarithms are natural. The positive coefficient implies
+that **nLₙ eventually stays above 16.5**, as proved by
+[`XorCorrection.above`](XorCorrection.lean). This leaves open whether
+the scaled loss eventually decreases monotonically.
+
+The correction can be a poor estimate at finite n. At the
+[100,000-step endpoint](#one-hundred-thousand-certified-training-steps)
+the gap nLₙ − 16.5 is about **0.575252**. The leading correction evaluated
+there is about **0.015810**. These rounded values illustrate the gap
+between the finite replay and the asymptotic regime. The theorem gives
+no threshold for a specified relative accuracy. The binary64 replay
+guarantee still ends at 100,000 updates.
+
+### Why the larger corrections cancel
+
+Let Lᵢ,ₙ be the half-squared error on one example. For each row,
+[`XorCorrection.row`](XorCorrection.lean) proves
+(log n)² · (nLᵢ,ₙ − cᵢ) → kᵢ.
+
+| Input | Leading coefficient cᵢ | Correction kᵢ |
+| --- | ---: | ---: |
+| 00 | 2 | 20/9 |
+| 01 | 9/2 | −4/9 |
+| 10 | 9/2 | −4/9 |
+| 11 | 11/2 | −4/3 |
+| **Sum** | **33/2** | **0** |
+
+Each row has a nonzero correction of order 1/(log n)². The two mixed
+examples contribute separately, and the four coefficients cancel
+exactly. The [regression](tests/XorCorrection.lean) checks this by
+summing the individual limits against the original batch objective.
+
+### How the surviving coefficient is determined
+
+Use t = n + 190,000, ℓ = log log t and v equal to the negative of the
+hidden-to-output weight. Write Dq = t(qₙ₊₁ − qₙ) for a scaled one-step
+difference. The proof works with the discrete updates throughout.
+
+1. [The margin equations](XorMargins.lean) separate the hidden sigmoid
+   terms from the output updates. [The row proof](XorRows.lean) rescales
+   each row deviation by v². For 00, a mixed input and 11, the limiting
+   deviations are 80/9, −16/9 and −16/3. Dividing by four gives the
+   table because v/log n → 2. [The stability argument](XorTracking.lean)
+   controls the three deviations together. It divides by one plus the
+   sum of their absolute errors before taking subsequences, so it needs
+   no prior bound on the rescaled errors.
+2. [The hidden-layer calculation](XorLag.lean) tracks how far E = exp(b)
+   and F = exp(w−b) are from their leading terms in v. First it shows
+   E − (8/45)F → −940/729. Comparing the remaining drift to the growth
+   of ℓ gives
+
+   ```text
+   (E − v²/10) / ℓ     → 2302/3645
+   (F − 9v²/16) / ℓ    → 1151/324.
+   ```
+
+3. For h = tLₙ − 33/2, [combining the rows](XorForcing.lean) yields
+   (v⁴/ℓ)(Dh + h) → 147328/81. The two hidden terms above determine
+   the surviving coefficient. The remaining errors vanish at this
+   scale. [The discrete comparison](XorDrift.lean) transfers the limit
+   to (v⁴/ℓ)h because the relative change of v⁴/ℓ under D tends to zero.
+4. [The final proof](XorCorrection.lean) removes the shift in t. Replacing
+   v⁴ by (log n)⁴ divides the coefficient by 16, giving 9208/81.
+
+```sh
+lake build XorCorrection
+lake env lean tests/XorCorrection.lean
+```
+
 ## Reproduce the checks
 
 ```sh

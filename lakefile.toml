@@ -1119,3 +1119,24 @@ name = "XorHidden"
 
 [[lean_lib]]
 name = "XorParameters"
+
+[[lean_lib]]
+name = "XorDrift"
+
+[[lean_lib]]
+name = "XorMargins"
+
+[[lean_lib]]
+name = "XorTracking"
+
+[[lean_lib]]
+name = "XorRows"
+
+[[lean_lib]]
+name = "XorLag"
+
+[[lean_lib]]
+name = "XorForcing"
+
+[[lean_lib]]
+name = "XorCorrection"
