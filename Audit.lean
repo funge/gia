@@ -1,3 +1,4 @@
+import XorCorrection
 import XorParameters
 import XorLimit
 import XorTightRate
@@ -2496,6 +2497,18 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.XorHidden.weight
 #audit_axioms GeneralizedIntervalArithmetic.XorParameters.centered
 #audit_axioms GeneralizedIntervalArithmetic.XorParameters.rate
+#audit_axioms GeneralizedIntervalArithmetic.XorDrift.track
+#audit_axioms GeneralizedIntervalArithmetic.XorDrift.integrate
+#audit_axioms GeneralizedIntervalArithmetic.XorTracking.stable
+#audit_axioms GeneralizedIntervalArithmetic.XorRows.settled
+#audit_axioms GeneralizedIntervalArithmetic.XorLag.mismatch
+#audit_axioms GeneralizedIntervalArithmetic.XorLag.lagE
+#audit_axioms GeneralizedIntervalArithmetic.XorLag.lagF
+#audit_axioms GeneralizedIntervalArithmetic.XorForcing.forcing
+#audit_axioms GeneralizedIntervalArithmetic.XorCorrection.tracked
+#audit_axioms GeneralizedIntervalArithmetic.XorCorrection.row
+#audit_axioms GeneralizedIntervalArithmetic.XorCorrection.next_order
+#audit_axioms GeneralizedIntervalArithmetic.XorCorrection.above
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.enclosed
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.linked
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.checked

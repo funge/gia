@@ -37,11 +37,11 @@ private theorem log_shift {u v : ℕ → ℝ} {c : ℝ}
   filter_upwards [hv.eventually (eventually_gt_atTop 0)] with n hn
   exact Real.log_div (hu n).ne' hn.ne'
 
-private theorem shift : Tendsto (fun n : ℕ => s n - log n) atTop (𝓝 0) := by
+theorem shift : Tendsto (fun n : ℕ => s n - log n) atTop (𝓝 0) := by
   apply log_shift (u := time) (c := 190000) _ tendsto_natCast_atTop_atTop time_pos
   simp [time]
 
-private theorem shift₂ : Tendsto (fun n : ℕ => log (s n) - log (log n)) atTop (𝓝 0) :=
+theorem shift₂ : Tendsto (fun n : ℕ => log (s n) - log (log n)) atTop (𝓝 0) :=
   log_shift shift (Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop) s_pos
 
 private theorem restore {f u v : ℕ → ℝ} {a b : ℝ}

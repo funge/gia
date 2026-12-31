@@ -12,14 +12,14 @@ def F (n : ℕ) := exp ((orbit n).w - (orbit n).b)
 def db (n : ℕ) := (orbit n).db
 def du (n : ℕ) := (orbit n).dw - db n
 
-private theorem active : Tendsto (fun n => (orbit n).a) atTop (𝓝 1) := by
+theorem active : Tendsto (fun n => (orbit n).a) atTop (𝓝 1) := by
   simpa using (tendsto_const_nhds (x := (1:ℝ))).sub
     (divide tendsto_id (u := fun n => 1-(orbit n).a) miss)
 
-private theorem inactive : Tendsto (fun n => (orbit n).f) atTop (𝓝 0) :=
+theorem inactive : Tendsto (fun n => (orbit n).f) atTop (𝓝 0) :=
   divide tendsto_id leak
 
-private theorem far : Tendsto (fun n => (orbit n).g) atTop (𝓝 0) :=
+theorem far : Tendsto (fun n => (orbit n).g) atTop (𝓝 0) :=
   divide tendsto_id last_small
 
 private theorem tiny : Tendsto db atTop (𝓝 0) ∧ Tendsto du atTop (𝓝 0) := by
@@ -49,15 +49,15 @@ def K (n : ℕ) := E n * (orbit n).H * (orbit n).A / tick n
 def M (n : ℕ) := F n * (orbit n).I * (orbit n).B / tick n
 def N (n : ℕ) := F n * (orbit n).J * (orbit n).C / tick n
 
-private theorem odds (x : ℝ) : exp x * (1-sigmoid x) = sigmoid x := by
+theorem odds (x : ℝ) : exp x * (1-sigmoid x) = sigmoid x := by
   unfold sigmoid
   have := exp_pos x
   field_simp
 
-private theorem reciprocal (x : ℝ) : exp (-x) * sigmoid x = 1 - sigmoid x := by
+theorem reciprocal (x : ℝ) : exp (-x) * sigmoid x = 1 - sigmoid x := by
   rw [Real.exp_neg,inv_mul_eq_div,div_eq_iff (exp_pos _).ne',mul_comm (1-sigmoid x),odds]
 
-private theorem attenuation : Tendsto (fun n => exp (-(orbit n).w)) atTop (𝓝 0) := by
+theorem attenuation : Tendsto (fun n => exp (-(orbit n).w)) atTop (𝓝 0) := by
   have one := tendsto_const_nhds (x := (1:ℝ)) (f := atTop (α := ℕ))
   have h := (inactive.div (one.sub inactive) (by norm_num)).mul
     ((one.sub active).div active one_ne_zero)
@@ -109,14 +109,14 @@ theorem coefficients :
     linear_combination time n * tick n * (orbit n).v * (1-(orbit n).g) * (orbit n).C * (-e)
 
 -- Exact exponential difference quotient, including stationary steps.
-private def phi (x : ℝ) := if x = 0 then 1 else (exp x - 1)/x
+def phi (x : ℝ) := if x = 0 then 1 else (exp x - 1)/x
 
-private theorem phi_mul (x : ℝ) : phi x * x = exp x - 1 := by
+theorem phi_mul (x : ℝ) : phi x * x = exp x - 1 := by
   by_cases h : x = 0
   · simp [h]
   · simp [phi,h]
 
-private theorem phi_limit {u : ℕ → ℝ} (h : Tendsto u atTop (𝓝 0)) :
+theorem phi_limit {u : ℕ → ℝ} (h : Tendsto u atTop (𝓝 0)) :
     Tendsto (fun n => phi (u n)) atTop (𝓝 1) := by
   have e : ∀ᶠ n in atTop, |phi (u n) - 1| ≤ |u n| := by
     filter_upwards [h.abs.eventually_lt_const (by norm_num : |(0:ℝ)| < 1)] with n hn
@@ -157,12 +157,12 @@ private theorem limits : Tendsto a atTop (𝓝 2) ∧ Tendsto b atTop (𝓝 9) �
     exact l
   · simpa using (q.mul k).mul (u.div v (exp_pos _).ne')
 
-private theorem stepE (n : ℕ) : E (n+1) = E n * exp (db n) := by
+theorem stepE (n : ℕ) : E (n+1) = E n * exp (db n) := by
   unfold E
   rw [← Real.exp_add (orbit n).b (db n)]
   rfl
 
-private theorem stepF (n : ℕ) : F (n+1) = F n * exp (du n) := by
+theorem stepF (n : ℕ) : F (n+1) = F n * exp (du n) := by
   unfold F du db
   rw [← Real.exp_add,orbit]
   simp only [State.next]

@@ -142,7 +142,7 @@ private theorem curvature :
     exact mul_le_mul h₁ (box n hn).2.2 (by unfold sizeSq; positivity)
       ((XorDescent.positive _).le.trans h₁)
 
-private theorem readout_top : Tendsto (fun n => (orbit n).v) atTop atTop := by
+theorem readout_top : Tendsto (fun n => (orbit n).v) atTop atTop := by
   apply tendsto_atTop_mono' atTop _ (target_top.const_mul_atTop (by norm_num : (0:ℝ) < 4))
   filter_upwards [eventually_ge_atTop 100000] with n hn
   obtain ⟨d,c,v,_,_⟩ := State.offsets (State.stable n hn) (tracks n hn)
