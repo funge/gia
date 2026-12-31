@@ -1098,8 +1098,8 @@ Lₙ = 33/(2n) + (9208/81) · log log n / (n (log n)⁴)
 Here n counts updates from the printed parameters, the learning rate
 is 1/2 and the logarithms are natural. The positive coefficient implies
 that **nLₙ eventually stays above 16.5**, as proved by
-[`XorCorrection.above`](XorCorrection.lean). This leaves open whether
-the scaled loss eventually decreases monotonically.
+[`XorCorrection.above`](XorCorrection.lean). The [one-step analysis](#eventual-decrease-of-the-scaled-xor-loss)
+also proves eventual strict decrease.
 
 The correction can be a poor estimate at finite n. At the
 [100,000-step endpoint](#one-hundred-thousand-certified-training-steps)
@@ -1163,6 +1163,66 @@ difference. The proof works with the discrete updates throughout.
 ```sh
 lake build XorCorrection
 lake env lean tests/XorCorrection.lean
+```
+
+## Eventual decrease of the scaled XOR loss
+
+Write Sₙ = nLₙ for the exact-real Figure 3 run with learning rate 1/2
+and summed half-squared loss. **Lean proves that Sₙ eventually decreases
+strictly to 16.5.** In particular, there is an N such that whenever
+N ≤ i < j,
+
+```text
+16.5 < Sⱼ < Sᵢ.
+```
+
+[`XorScaledDescent.strict_tail`](XorScaledDescent.lean) gives the
+ordering. The [regression](tests/XorScaledDescent.lean) combines it
+with the lower bound from the preceding section and checks the
+historical training definition.
+[`XorScaledDescent.decrement`](XorScaledDescent.lean) also establishes
+the asymptotic size of the one-step drop.
+
+```text
+n (log n)⁵ / log log n · (Sₙ − Sₙ₊₁)  →  36832/81.
+```
+
+### Why a separate proof is needed
+
+A sequence can approach its limit from above while rising infinitely
+often. The remainder in the expansion of Sₙ could be much larger than
+a single decrease. The proof therefore returns to the discrete updates.
+
+1. [The row estimates](XorRows.lean) control the sigmoid and step
+   errors after multiplication by v⁶. [A second stability argument](XorRowChange.lean)
+   applies an extra factor v/ℓ to the row deviations from the previous
+   proof. Here v is the magnitude of the readout weight on the tail,
+   t = n + 190,000, ℓ = log log t and Dq = t(qₙ₊₁ − qₙ).
+2. Put h = tLₙ − 33/2, V = v², R = v³/ℓ and C = 147328/81.
+   [The response calculation](XorResponse.lean) constructs a sequence g
+   with R(V(Dh + h) − g) → 0 and R Dg → −4C. This separates the
+   approximation error from the difference that needs a sign.
+3. [Tracking Vh − g](XorScaledDescent.lean) gives R(Vh − g) → 8C.
+   The change of V and the change of g each contribute 4C. Subtracting
+   gives R V Dh → −8C. Removing the time shift and using v/log n → 2
+   gives the positive decrement coefficient 8C/2⁵ = 36832/81.
+
+### When does the decrease start?
+
+The theorem supplies no explicit N. The original loss Lₙ decreases
+at every update, but the scaled loss starts at zero and rises on the
+first step. The [80-digit Decimal replay](experiments/sigmoid_xor/check_scaled.py)
+observes a single peak in the first 100,000 updates, at **step 19,558**
+with Sₙ ≈ 17.34025384876419. It observes a strict decrease on every
+subsequent step through 100,000. This finite numerical observation
+does not certify the peak or exclude another turn before the proven
+decreasing tail. The infinite-run results concern exact-real training
+only.
+
+```sh
+lake build XorScaledDescent
+lake env lean tests/XorScaledDescent.lean
+python3 -B experiments/sigmoid_xor/check_scaled.py
 ```
 
 ## Reproduce the checks

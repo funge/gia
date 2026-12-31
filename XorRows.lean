@@ -10,10 +10,28 @@ noncomputable section
 def m (p : SeqR) (n : ℕ) := time n * err (p n)^2 / 2
 def residual (p : SeqR) (n : ℕ) := D (m p) n + 2*m p n*(D p n-1/2)
 
+-- Two additional powers of v keep the discrete error negligible even
+-- on the finer scale used for the one-step change of the summed loss.
+def sixth (n : ℕ) := v n ^ 6
+theorem sixth_top : Tendsto sixth atTop atTop :=
+  (tendsto_pow_atTop (by decide : 6 ≠ 0)).comp vt
+
+private theorem lower_order {f : SeqR} (h : Jet sixth f 0 0) : Jet Z f 0 0 := by
+  refine ⟨h.base,(h.term.div_atTop Vt).congr' ?_⟩
+  filter_upwards [vt.eventually (eventually_gt_atTop 0)] with n hn
+  simp only [sixth,Z,V]
+  field_simp
+  ring
+
 structure Row (p a : SeqR) (c : ℝ) : Prop where
   val : Lim (m p) c
-  gap : Jet Z (fun n => a n-m p n) 0 0
-  rem : Jet Z (residual p) 0 0
+  gapSix : Jet sixth (fun n => a n-m p n) 0 0
+  remSix : Jet sixth (residual p) 0 0
+
+theorem Row.gap {p a : SeqR} {c : ℝ} (h : Row p a c) :
+    Jet Z (fun n => a n-m p n) 0 0 := lower_order h.gapSix
+theorem Row.rem {p a : SeqR} {c : ℝ} (h : Row p a c) :
+    Jet Z (residual p) 0 0 := lower_order h.remSix
 
 private theorem row {p a : SeqR} {c : ℝ} (e : ∀ n, a n = time n * mass (p n))
     (h : Lim a c) (hd : Lim (D p) (1/2)) : Row p a c := by
@@ -42,29 +60,29 @@ private theorem row {p a : SeqR} {c : ℝ} (e : ∀ n, a n = time n * mass (p n)
     unfold r at hu
     field_simp
     ring
-  have small : Jet Z r 0 0 := by
-    apply Jet.zero _ Zt
-    have l : Lim (fun n => (Z n*r n)^2) 0 := by
-      refine adjust (((poly 8).mul ml).const_mul 2) (by ring) fun n => ?_
+  have small : Jet sixth r 0 0 := by
+    apply Jet.zero _ sixth_top
+    have l : Lim (fun n => (sixth n*r n)^2) 0 := by
+      refine adjust (((poly 12).mul ml).const_mul 2) (by ring) fun n => ?_
       have := time_pos n
-      unfold m Z V r
+      unfold m sixth r
       field_simp
       ring
     have t := l.sqrt
     rw [Real.sqrt_zero] at t
-    exact t.congr' (Eventually.of_forall fun n => Real.sqrt_sq (mul_nonneg (sq_nonneg _) (rp n).le))
-  have dj : Jet Z d 0 0 := Jet.zero (diff_small hd) Zt
+    exact t.congr' (Eventually.of_forall fun n => Real.sqrt_sq (mul_nonneg (show 0 ≤ sixth n by unfold sixth; positivity) (rp n).le))
+  have dj : Jet sixth d 0 0 := Jet.zero (negligible hd 6) sixth_top
   have st : Step r d := by
     apply logistic_step rp
     intro n
     simp only [r,d,err_formula,one_div,inv_inv,add_sub_cancel_left]
     rw [← Real.exp_add]
     ring_nf
-  have k : Jet Z (fac r d) 1 0 := by simpa using fac_expansion small dj st
+  have k : Jet sixth (fac r d) 1 0 := by simpa using fac_expansion small dj st
   let q := fun n => 1-fac r d n*d n
-  have qj : Jet Z q 1 0 := ((Jet.fixed Z 1).sub (k.mul dj)).map (by ring) (by ring) fun _ => rfl
-  have l := ((Jet.fixed Z 1).add qj).mul k
-  refine ⟨ml,Jet.zero ?_ Zt,Jet.zero ?_ Zt⟩
+  have qj : Jet sixth q 1 0 := ((Jet.fixed sixth 1).sub (k.mul dj)).map (by ring) (by ring) fun _ => rfl
+  have l := ((Jet.fixed sixth 1).add qj).mul k
+  refine ⟨ml,Jet.zero ?_ sixth_top,Jet.zero ?_ sixth_top⟩
   · refine adjust (ml.mul small.term).neg (by ring) fun n => ?_
     simp only [e,r,mass,m]
     ring
