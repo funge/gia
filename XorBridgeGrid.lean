@@ -35,39 +35,41 @@ structure Form where
   t : I
   g : Vec I
 
-def pureI (a : I) : Form := ⟨true,a,a,zero,fun _ => zero⟩
-def lit (n : ℤ) (d : ℕ := 1) : Form := pureI (range n n d)
-def plusF (a b : Form) : Form :=
+-- These forms are reduced by the kernel. Keep them proof-only to avoid
+-- native compiler closure declarations in the audited namespace.
+noncomputable def pureI (a : I) : Form := ⟨true,a,a,zero,fun _ => zero⟩
+noncomputable def lit (n : ℤ) (d : ℕ := 1) : Form := pureI (range n n d)
+noncomputable def plusF (a b : Form) : Form :=
   ⟨a.ok && b.ok,add a.f b.f,add a.c b.c,add a.t b.t,fun i => add (a.g i) (b.g i)⟩
-def negF (a : Form) : Form := ⟨a.ok,neg a.f,neg a.c,neg a.t,fun i => neg (a.g i)⟩
-def timesF (a b : Form) : Form :=
+noncomputable def negF (a : Form) : Form := ⟨a.ok,neg a.f,neg a.c,neg a.t,fun i => neg (a.g i)⟩
+noncomputable def timesF (a b : Form) : Form :=
   ⟨a.ok && b.ok,prod a.f b.f,prod a.c b.c,add (prod a.c b.t) (prod b.f a.t),
     fun i => add (prod a.c (b.g i)) (prod b.f (a.g i))⟩
-def invF (a : Form) : Form :=
+noncomputable def invF (a : Form) : Form :=
   let f := invI a.f
   let c := invI a.c
   let m := neg (prod f c)
   ⟨a.ok && decide (0 < a.f.1 ∧ 0 < a.c.1),f,c,prod m a.t,fun i => prod m (a.g i)⟩
-def sqrtF (a : Form) : Form :=
+noncomputable def sqrtF (a : Form) : Form :=
   let f := sqrtI a.f
   let c := sqrtI a.c
   let m := invI (add f c)
   ⟨a.ok && (rootOk a.f && rootOk a.c),f,c,prod m a.t,fun i => prod m (a.g i)⟩
-def thetaF (a : Form) : Form :=
+noncomputable def thetaF (a : Form) : Form :=
   {pureI (range 49 51 100) with ok := a.ok && decide (100*mag a.f ≤ scale prec)}
 
-instance : Add Form := ⟨plusF⟩
-instance : Neg Form := ⟨negF⟩
-instance : Sub Form := ⟨fun a b => a + -b⟩
-instance : Mul Form := ⟨timesF⟩
-instance : Div Form := ⟨fun a b => a*invF b⟩
+noncomputable instance : Add Form := ⟨plusF⟩
+noncomputable instance : Neg Form := ⟨negF⟩
+noncomputable instance : Sub Form := ⟨fun a b => a + -b⟩
+noncomputable instance : Mul Form := ⟨timesF⟩
+noncomputable instance : Div Form := ⟨fun a b => a*invF b⟩
 
-def remF (u d h : Form) : Form :=
+noncomputable def remF (u d h : Form) : Form :=
   let t := thetaF (h*d)
   let f := lit 1+h*d*t
   (lit 1-u)*d*(t-(lit 1-u)*f)/(lit 1+h*d*(lit 1-u)*f)
-def changeF (u d h : Form) : Form := (lit 1-u)+h*remF u d h
-def corrF (a r h m E t : Form) :=
+noncomputable def changeF (u d h : Form) : Form := (lit 1-u)+h*remF u d h
+noncomputable def corrF (a r h m E t : Form) :=
   let d := lit 1 2+a*t
   let k := changeF (a*E) d h
   m*(r*r)*a*(-lit 2*d*remF (a*E) d h-lit 2*d*k+(lit 1+h)*(d*k*(d*k)))
@@ -78,7 +80,7 @@ structure Result where
   drop : Form
   slope : Vec Form
 
-def field (v : Form) (Y : Vec Form) : Result :=
+noncomputable def field (v : Form) (Y : Vec Form) : Result :=
   let u := Y 0
   let w := Y 1
   let H := Y 2
@@ -160,12 +162,12 @@ def mid (s : Slab) := half (pt s.len)
 def center (s : Slab) (i : Axis) (t : I) := line (s.a i) (s.b i) t
 def rad (s : Slab) (i : Axis) (t : I) := line (s.r i) (s.B i) t
 def width (s : Slab) (i : Axis) := (s.rad i (0,s.len)).2
-def v (s : Slab) : Form :=
+noncomputable def v (s : Slab) : Form :=
   ⟨true,(s.lo,s.hi),add (pt s.lo) s.mid,pt (scale prec),fun _ => zero⟩
-def Y (s : Slab) (i : Axis) : Form :=
+noncomputable def Y (s : Slab) (i : Axis) : Form :=
   ⟨true,add (s.center i (0,s.len)) (sym (s.width i)),s.center i s.mid,pt (s.b i),
     fun j => if i=j then pt (scale prec) else zero⟩
-def res (s : Slab) := field s.v s.Y
+noncomputable def res (s : Slab) := field s.v s.Y
 def deviation (s : Slab) (j : Form) := add j.c (prod (sym s.mid.2) j.t)
 def certificate (s : Slab) (j : Form) :=
   add (s.deviation j) (six fun i => prod (j.g i) (sym (s.width i)))
@@ -178,7 +180,7 @@ def face (s : Slab) (i : Axis) (j : Form) :=
     0 ≤ (add (pt (scale prec)) (prod (0,s.over) (j.g i))).1 ∧
     (s.need i j zero).2 ≤ s.B i ∧
     (s.need i j (pt s.len)).2 ≤ s.B i)
-def valid (s : Slab) :=
+noncomputable def valid (s : Slab) :=
   let e := s.res
   e.V.ok && e.step.ok && e.drop.ok &&
   decide (0 < s.lo ∧ 0 < s.len ∧ 0 ≤ s.over ∧ 0 < e.V.f.1 ∧

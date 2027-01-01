@@ -52,7 +52,7 @@ theorem segment {a : Slab} {xs : List Slab} (checked : (a :: xs).all Slab.valid 
     rw [connected,Bool.and_eq_true] at links
     exact (single checked.1).join (ih checked.2 links.2) links.1
 
-def blank : Slab := ⟨0,0,0,fun _ => 0,fun _ => 0,fun _ => 0,fun _ => 0⟩
+noncomputable def blank : Slab := ⟨0,0,0,fun _ => 0,fun _ => 0,fun _ => 0,fun _ => 0⟩
 def first (xs : List Slab) := xs.headD blank
 def finalSlab (xs : List Slab) := last (first xs) xs.tail
 
