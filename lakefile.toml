@@ -1380,3 +1380,15 @@ name = "XorTerminalRound"
 
 [[lean_lib]]
 name = "XorTerminal"
+
+[[lean_lib]]
+name = "XorBlockSlope"
+
+[[lean_lib]]
+name = "XorBlockRound"
+
+[[lean_lib]]
+name = "XorBlocks"
+
+[[lean_lib]]
+name = "XorBlockReplay"
