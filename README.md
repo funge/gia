@@ -67,6 +67,10 @@ and nLₙ − 16.5 is asymptotic to (9208/81) log log n / (log n)⁴.
 [The scaled loss eventually decreases strictly](SIGMOID_BACKPROP.md#eventual-decrease-of-the-scaled-xor-loss).
 Lean also gives the leading coefficient 36832/81 for its one-step drop
 on the scale log log n / (n (log n)⁵).
+[The unique maximum is at step 19,558](SIGMOID_BACKPROP.md#when-does-the-decrease-start).
+Lean verifies strict rise to the peak and strict decrease through step
+100,000. The proof of decrease from there on uses an external interval
+checker and a Lean comparison lemma.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion

@@ -1149,3 +1149,69 @@ name = "XorResponse"
 
 [[lean_lib]]
 name = "XorScaledDescent"
+
+[[lean_lib]]
+name = "XorPeakGrid"
+
+[[lean_lib]]
+name = "XorPeakPart2"
+
+[[lean_lib]]
+name = "XorPeakPart3"
+
+[[lean_lib]]
+name = "XorPeakPart4"
+
+[[lean_lib]]
+name = "XorPeakPart5"
+
+[[lean_lib]]
+name = "XorPeakPart6"
+
+[[lean_lib]]
+name = "XorPeakPart7"
+
+[[lean_lib]]
+name = "XorPeakPart8"
+
+[[lean_lib]]
+name = "XorPeakPart9"
+
+[[lean_lib]]
+name = "XorPeakPart10"
+
+[[lean_lib]]
+name = "XorPeakPart11"
+
+[[lean_lib]]
+name = "XorPeakPart12"
+
+[[lean_lib]]
+name = "XorPeakPart13"
+
+[[lean_lib]]
+name = "XorPeakPart14"
+
+[[lean_lib]]
+name = "XorPeakPart15"
+
+[[lean_lib]]
+name = "XorPeakPart16"
+
+[[lean_lib]]
+name = "XorPeakPart17"
+
+[[lean_lib]]
+name = "XorPeakEarly0"
+
+[[lean_lib]]
+name = "XorPeakEarly1"
+
+[[lean_lib]]
+name = "XorPeakReplay"
+
+[[lean_lib]]
+name = "XorPeakFinite"
+
+[[lean_lib]]
+name = "XorPeakBarrier"

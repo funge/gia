@@ -1,3 +1,4 @@
+import XorPeakBarrier
 import XorScaledDescent
 import XorCorrection
 import XorParameters
@@ -2520,6 +2521,15 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.XorScaledDescent.decrement
 #audit_axioms GeneralizedIntervalArithmetic.XorScaledDescent.eventually_decreasing
 #audit_axioms GeneralizedIntervalArithmetic.XorScaledDescent.strict_tail
+#audit_axioms GeneralizedIntervalArithmetic.XorPeak.finite
+#audit_axioms GeneralizedIntervalArithmetic.XorPeak.restart
+#audit_axioms GeneralizedIntervalArithmetic.XorPeak.hidden_quadratic
+#audit_axioms GeneralizedIntervalArithmetic.XorPeak.forcing_coefficient
+#audit_axioms GeneralizedIntervalArithmetic.XorPeak.barrier_step
+#audit_axioms GeneralizedIntervalArithmetic.XorPeak.rising
+#audit_axioms GeneralizedIntervalArithmetic.XorPeak.falling
+#audit_axioms GeneralizedIntervalArithmetic.XorPeak.unique_finite
+#audit_axioms GeneralizedIntervalArithmetic.XorPeak.global_of_afterReplay
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.enclosed
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.linked
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.checked
