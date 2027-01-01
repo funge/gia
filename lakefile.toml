@@ -1374,3 +1374,9 @@ name = "XorStoredPeak"
 
 [[lean_lib]]
 name = "XorRounding"
+
+[[lean_lib]]
+name = "XorTerminalRound"
+
+[[lean_lib]]
+name = "XorTerminal"

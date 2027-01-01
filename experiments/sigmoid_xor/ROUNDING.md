@@ -58,10 +58,14 @@ gives the first index from which the score stays strictly above P forever.
   point at the upper corner of the coarser terminal box. The actual orbit
   can finish elsewhere in the box. The general switching and finite-rank
   lemmas below are proved in Lean.
+* [XorTerminal.lean](../../XorTerminal.lean) proves permanent stationarity
+  for the entire fine terminal box, conditional only on entry for the
+  historical run. See [the proof after entry](#lean-proof-after-entry).
 * [rounding.cpp](rounding.cpp) checks the link from the printed values to
   these three vectors, absence of earlier reversals after 19,558, and the
-  long-range enclosures. These conclusions rely on **external interval
-  arithmetic**. The C++ program, its interval bounds and the long orbit
+  long-range enclosures including entry into the box. These conclusions
+  rely on **external interval arithmetic**. The C++ program, its
+  interval bounds and the long orbit
   have not been verified by the Lean kernel. The independent Decimal
   tests check individual points only.
 
@@ -79,8 +83,9 @@ run the following. On Apple Silicon with Homebrew, add
 `-I/opt/homebrew/include -L/opt/homebrew/lib` to the compiler command.
 
 ```sh
-lake build XorRounding
+lake build XorTerminal
 lake env lean tests/XorRounding.lean
+lake env lean tests/XorTerminal.lean
 clang++ -std=c++20 -O3 -Wall -ffp-contract=off experiments/sigmoid_xor/rounding.cpp \
   -o /tmp/xor-rounding -lmpfr -lgmp
 /tmp/xor-rounding > /tmp/xor-rounding.log
@@ -96,6 +101,8 @@ The optional `--coarse` argument allows more widening per block. Both
 settings check each proposed block. The Python command compares the printed
 word vectors with the Lean inputs, compares the seed at 100,000 and
 checks all 32 corners of the final rectangle at 90 decimal digits.
+For the default run it also matches the ten printed endpoints, after
+restoring the parameter signs, against the raw words in Lean.
 For routine tests it can also run without the long log.
 
 ## Arithmetic assumptions
@@ -232,3 +239,58 @@ deadline for a deterministic orbit under these conditions.
 The two opposite corners bound the final loss F. The checker verifies
 that even the deadline is strictly below P/F. On the fixed tail the
 first strict crossing is exactly `floor(P/F) + 1`.
+
+## Lean proof after entry
+
+The entry condition `XorTerminal.InBox` requires the seven words to have
+the form `(d,d,w,w,b,v,c)` with the signs already encoded. The constants
+`D,W,B,V,C` in [XorTerminal.lean](../../XorTerminal.lean) specify inclusive
+raw-word endpoints. In each interval the sign and exponent are fixed.
+An increase of one in the word increases the **magnitude** by one
+spacing, including for negative parameters.
+
+| Parameter | Spacing | Width in spacings | Maximum advances |
+|---|---:|---:|---:|
+| Direct weights d, moving together | 2⁻⁴⁸ | 471,010 | 471,010 |
+| Hidden weights w, moving together | 2⁻⁴⁹ | 72,045 | 0 |
+| Hidden bias b | 2⁻⁵⁰ | 496,856 | 0 |
+| Readout v | 2⁻⁴⁷ | 430,920 | 430,920 |
+| Output bias c | 2⁻⁴⁷ | 355,018 | 355,018 |
+
+[The rounding lemmas](../../XorTerminalRound.lean) construct a mathematical
+nearest finite word and prove the tie rule using adjacent binary64 keys.
+Nearest-even words agree in value, and agree in bits for nonzero values.
+The rule describes the real-valued objective and exact half of the
+rounded gradient used here. It makes no claim about overflow behavior
+of a native program.
+
+For a spacing u, the proof compares the exact gradient magnitude with
+two representable bounds. The whole-box check uses 2u, so the rounded
+gradient followed by exact halving gives at most one spacing of motion.
+The stricter check uses the predecessor of u. This keeps the half-step
+strictly below u/2 even after gradient rounding. A rounded gradient of magnitude u
+would put the subtraction exactly at a midpoint, where freezing would
+depend on parity. The Lean fixture checks both possibilities at adjacent
+direct-weight words.
+
+Lean uses `XorFast.batch` to check the gradient signs and magnitudes
+over the whole box and the three moving upper faces. The hidden coordinates meet the strict bound everywhere. The
+other three meet it on their respective faces. The proof of `seven_step`
+uses the exact gradient symmetry to justify counting each shared pair
+once. No assumption about equality of the *new* words is needed.
+
+The sum of raw displacements of d, v and c from their lower endpoints
+increases on every changing step. It cannot exceed
+471,010 + 430,920 + 355,018 = **1,256,948**. One unchanged state then
+implies permanent stationarity. The [Lean fixture](../../tests/XorTerminal.lean)
+checks that the lower corner moves in all three magnitudes and the upper
+corner is already fixed.
+
+* `stationary` applies to any initial state in the box.
+* `trace_stationary` allows independently chosen nearest-even witnesses
+  at each update. `of_trace` accepts the existing `Binary64Step.ValidEven`
+  arithmetic contract.
+* `historical` uses the rounded initial parameters and assumes only
+  membership at step 484,879,742,938,159. This gives an upper deadline
+  of 484,879,744,195,107. The path to entry and the lower bound on the
+  first fixed state still rely on the external replay.

@@ -1317,16 +1317,37 @@ and taking the next larger integer.
 [XorRounding](XorRounding.lean) proves the two local transitions and
 the score reversal on supplied binary64 words. It verifies one fixed
 point and proves general bounds for rounding decisions and time to
-stationarity. The connection to the initial state and the narrow
-intervals for the late events rely on the external C++ interval
-checker. The [results and reproduction instructions](experiments/sigmoid_xor/ROUNDING.md)
-give the step bounds and arithmetic assumptions.
+stationarity. The [external interval replay](experiments/sigmoid_xor/ROUNDING.md)
+connects the supplied states to the initial values and bounds the crossings.
+
+## Permanent stationarity after box entry
+
+[Lean proves](XorTerminal.lean) that **every symmetric stored model in
+the fine terminal box becomes permanently constant within 1,256,948
+updates**. The theorem concerns all seven words. The two direct
+weights start equal, as do the two hidden weights. The full batch
+update preserves both equalities.
+
+The hidden weights and bias stay fixed. Each other magnitude can
+advance by at most one binary64 spacing, and cannot advance at its
+upper endpoint. The number of possible advances of the direct pair,
+readout and output bias adds up to the deadline. The
+[proof and box dimensions](experiments/sigmoid_xor/ROUNDING.md#lean-proof-after-entry)
+also explain how ties are handled.
+
+For the run starting at the rounded printed values,
+`XorTerminal.historical` has one hypothesis. The state at step
+484,879,742,938,159 must belong to this box. The external replay
+provides that evidence. With it, Lean gives stationarity by step
+484,879,744,195,107. The kernel proof does not establish entry, exclude
+an earlier stop or identify the final words.
 
 ## Reproduce the checks
 
 ```sh
 lake build
 lake env lean tests/SigmoidBackprop.lean
+lake env lean tests/XorTerminal.lean
 lake env lean tests/SigmoidBatch.lean
 lake env lean tests/SigmoidStep.lean
 lake env lean tests/SigmoidTraining.lean
