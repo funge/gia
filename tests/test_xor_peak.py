@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -30,5 +31,14 @@ class XorPeakTests(unittest.TestCase):
             subprocess.run(["clang++", "-std=c++20", "-O2", "-ffp-contract=off",
                             str(CHECKER), "-o", str(exe)], check=True, timeout=60)
             output = subprocess.check_output([str(exe)], text=True, timeout=120)
+            proposals = subprocess.check_output([str(exe), "--propose"], timeout=120)
+            directory = Path(tmp) / "parts"
+            subprocess.run([sys.executable, "-B", str(CHECKER.with_name("emit_peak.py")),
+                            str(directory)], input=proposals, check=True, timeout=30)
+            # Libm may change the proposed numbers. Only Lean checks validity.
+            parts = list(directory.glob("XorBridgePart*.lean"))
+            self.assertEqual({p.name for p in parts},
+                             {p.name for p in ROOT.glob("XorBridgePart*.lean")})
+            self.assertEqual(sum(p.read_text().count("by decide +kernel") for p in parts), 2344)
         self.assertIn("invariant entry passed", output)
         self.assertIn("Tail bounds passed", output)

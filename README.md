@@ -68,9 +68,9 @@ and nLₙ − 16.5 is asymptotic to (9208/81) log log n / (log n)⁴.
 Lean also gives the leading coefficient 36832/81 for its one-step drop
 on the scale log log n / (n (log n)⁵).
 [The unique maximum is at step 19,558](SIGMOID_BACKPROP.md#when-does-the-decrease-start).
-Lean verifies strict rise to the peak and strict decrease through step
-100,000. The proof of decrease from there on uses an external interval
-checker and a Lean comparison lemma.
+[Lean proves](XorBridge.lean) strict increase up to that step and strict
+decrease forever afterward for the exact-real run. The proof combines
+a finite replay with [verified bounds on all later updates](experiments/sigmoid_xor/PEAK.md).
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion

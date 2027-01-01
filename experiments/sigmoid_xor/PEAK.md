@@ -7,24 +7,123 @@ learning rate 1/2. The claim is
 - Sₙ < Sₙ₊₁ for 0 ≤ n < 19,558.
 - Sₙ₊₁ < Sₙ for every n ≥ 19,558.
 
-Thus 19,558 is the unique global maximizer. This is a **computer-assisted
-proof with an external interval calculation**. Lean verifies the first
-100,000 comparisons, the restart enclosure, several algebraic lemmas and
-the implication from `AfterReplay` to the global result. The proof of
-`AfterReplay` below uses [check_peak.cpp](check_peak.cpp). It has not been
-formalized end to end. No checker output is imported as a Lean axiom.
-The claim concerns exact training only.
+[**Lean proves that 19,558 is the unique global maximizer.**](../../XorBridge.lean)
+`XorBridge.global_peak` gives both strict monotonicity statements and
+Sₙ < S₁₉₅₅₈ for every other natural number n. It has no hypotheses.
+[The regression](../../tests/XorBridge.lean) restates it for the original
+seven parameters, batch and update rule, including equality only at the
+peak. The scope is exact-real training. Stored binary64 iterates can
+follow a different path.
 
-## Reproduction and assumptions
+## Check the Lean proof
 
 From the repository root run
 
 ```sh
-lake build XorPeakBarrier
+lake build XorBridge
 lake env lean tests/XorPeak.lean
-clang++ -std=c++20 -O2 -ffp-contract=off experiments/sigmoid_xor/check_peak.cpp -o /tmp/xorpeak
-/tmp/xorpeak
+lake env lean tests/XorTail.lean
+lake env lean tests/XorBridge.lean
+lake env lean Audit.lean
 ```
+
+The repository-wide audit requires the other libraries built by
+`lake build`. A cold build of the certificates takes substantial CPU
+time and memory. The checked-in integers suffice. Lean checks all the
+numerical inequalities with kernel reduction and uses the existing
+project axiom policy. The C++ and Python programs are optional.
+
+## How the infinite proof works
+
+The [finite comparison proof](../../XorPeakFinite.lean) covers all pairs
+starting at n < 100,000. It also places the actual state at 100,000 in
+five decimal intervals of width 10⁻¹³. The remaining goal,
+`XorPeak.AfterReplay`, starts **at** n = 100,000.
+
+1. **Use the discrete training update.**
+   [The frame](../../XorTailFrame.lean) carries the step number and the
+   symmetric XOR state. [Exact sigmoid changes](../../XorTailChange.lean),
+   [logit changes](../../XorTailLogits.lean) and
+   [loss changes](../../XorTailDynamics.lean) give
+   S′ = S − hx² drop, where h = 1/n and x = 1/v for readout magnitude v.
+   This exposes a positive quantity even when subtracting two independent
+   enclosures of S would lose its sign. The equations below use the same
+   notation. [Lean's change of basis](../../XorTailCoordinates.lean) uses
+   the exact fractions 7/25, 1/5, 4/25 and 59/200.
+2. **Cover intermediate readouts.**
+   [The restart](../../XorBridgeStart.lean) evaluates sigmoid with 128
+   fractional bits and encloses the result on a grid with 64 fractional
+   bits. All endpoints on that grid are unbounded integers times 2⁻⁶⁴.
+   Each of 2,344 slabs from v ≈ 19.48719 to v ≈ 251.00855 encloses the
+   six coordinates (u,w,H,L,K,r) by a line with affine radii. These
+   ranges cover states, so a single slab may cover many updates.
+3. **Verify one step everywhere in each slab.**
+   [The affine enclosure](../../XorBridgeSlope.lean) represents a value
+   by a center plus coefficients times the displacement along the line
+   and the six deviations from it. The coefficients may depend on the
+   point. Multiplication uses ab − a₀b₀ = a₀(b − b₀) + b(a − a₀).
+   Reciprocal and square root use exact secant identities. The square
+   root proposals use nine integer Newton iterations and a one-unit
+   correction for overshoot just below a perfect square. Lean checks
+   the result by squaring both endpoints. Each exponential remainder lies in [0.49,0.51]
+   under a checked smallness guard. No derivative bound on it is needed.
+   [The field proof](../../XorBridgeField.lean) connects these operations
+   to the exact recurrence. [The face inequalities](../../XorBridgeFace.lean)
+   retain the sign of the diagonal coefficient. Checking both endpoints
+   of each affine inequality suffices for all intermediate readouts.
+4. **Account for crossings.**
+   [Each update](../../XorBridgeStep.lean) decreases S and advances v by
+   Δ = hV > 0. It stays inside the slab or enters its exit box. Lean
+   checks containment in the next slab for every possible overshoot
+   from zero to the upper bound on Δ, including across files.
+   [The final exit box](../../XorBridgeEnd.lean) satisfies every
+   inequality of the large-readout region.
+5. **Prove the invariant.**
+   For 0 < x ≤ 1/250, [the series arithmetic](../../XorTailSeries.lean)
+   retains exact real coefficients through degree three and encloses
+   the coefficient of the x⁴ remainder. This keeps cancellations exact
+   in the sum of row changes. [The certificate](../../XorTailCertificate.lean)
+   uses a single region to prove the estimates in
+   [`XorTail.Frame.Estimates`](../../XorTailInvariant.lean). In particular
+   the error in approximating `drop` by
+   H − 8L − (111200/81)x² + (2/9)L² is at most 8000x³.
+   [The comparison lemma](../../XorPeakBarrier.lean) then gives strict
+   decrease and preserves the window for H. The other bounds are
+   preserved in the same update.
+6. **Induct over all later steps.**
+   [The joined slabs](../../XorBridgePath.lean) and
+   [the invariant](../../XorTail.lean) together cover the next state of
+   every covered state. Even a trajectory that stays in one slab forever
+   decreases strictly on every step. Thus the induction needs no
+   predicted entry time. `XorBridge.after_replay` discharges the last
+   premise of `XorPeak.global_of_afterReplay`.
+
+## Optional proposal generation
+
+Each row from `--propose` contains the two endpoints in v, the overshoot
+bound and the four six-vectors a,b,r,B in the slab formula below.
+[The emitter](emit_peak.py) rounds them to the dyadic grid and adds a
+small allowance for losses of precision in adjoining radii of v²/√n.
+It writes 20 files of 112 slabs each and one of 104 into a new directory.
+
+```sh
+clang++ -std=c++20 -O2 -ffp-contract=off experiments/sigmoid_xor/check_peak.cpp -o /tmp/xorpeak
+out=$(mktemp -d)
+/tmp/xorpeak --propose > "$out/rows"
+python3 -B experiments/sigmoid_xor/emit_peak.py "$out/parts" < "$out/rows"
+for f in XorBridgePart*.lean; do cmp "$f" "$out/parts/$f" || break; done
+```
+
+These proposals reproduced the committed files on Apple Silicon.
+Floating-point library differences can change candidates. Any new
+candidates must pass the Lean build, including the overlap checks.
+
+## Separate C++ calculation
+
+Running `/tmp/xorpeak` without arguments repeats the earlier external
+calculation. The rest of this note gives its assumptions and the
+underlying equations. Its subdivision counts, derivative bounds and
+floating-point assumptions apply only to that calculation.
 
 The run on Apple Silicon checked 23,152 slabs and 11,880 tail cells.
 The external calculation assumes ordinary IEEE binary64 with gradual
@@ -39,7 +138,7 @@ are exactly representable. Centers and slopes proposed by the program
 need no accuracy assumption.
 
 [Lean's finite proof](../../XorPeakFinite.lean) uses the existing exact
-trajectory checkpoints. [The new replay](../../XorPeakReplay.lean) checks
+trajectory checkpoints. [The replay](../../XorPeakReplay.lean) checks
 strict *integer* separation of the two scaled loss intervals at each pair,
 with the direction chosen by the starting index. Ten-step blocks are
 proposed by evaluation and checked with `decide +kernel`. Adjacent blocks

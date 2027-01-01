@@ -1,3 +1,5 @@
+import XorBridge
+import XorTail
 import XorPeakBarrier
 import XorScaledDescent
 import XorCorrection
@@ -2530,6 +2532,19 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.XorPeak.falling
 #audit_axioms GeneralizedIntervalArithmetic.XorPeak.unique_finite
 #audit_axioms GeneralizedIntervalArithmetic.XorPeak.global_of_afterReplay
+#audit_axioms GeneralizedIntervalArithmetic.XorTail.Frame.loss
+#audit_axioms GeneralizedIntervalArithmetic.XorTail.Frame.certify
+#audit_axioms GeneralizedIntervalArithmetic.XorTail.Frame.Region.step
+#audit_axioms GeneralizedIntervalArithmetic.XorTail.from_entry
+#audit_axioms GeneralizedIntervalArithmetic.XorTail.after_of_bridge
+#audit_axioms GeneralizedIntervalArithmetic.XorBridge.field_sound
+#audit_axioms GeneralizedIntervalArithmetic.XorBridge.Slab.step
+#audit_axioms GeneralizedIntervalArithmetic.XorBridge.Slab.transfer
+#audit_axioms GeneralizedIntervalArithmetic.XorBridge.start
+#audit_axioms GeneralizedIntervalArithmetic.XorBridge.finish
+#audit_axioms GeneralizedIntervalArithmetic.XorBridge.bridge
+#audit_axioms GeneralizedIntervalArithmetic.XorBridge.after_replay
+#audit_axioms GeneralizedIntervalArithmetic.XorBridge.global_peak
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.enclosed
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.linked
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.checked
