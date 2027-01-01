@@ -1297,6 +1297,31 @@ lake env lean tests/XorStoredPeak.lean
 python3 -B experiments/sigmoid_xor/check_scaled.py
 ```
 
+## When does rounding change the stored trajectory?
+
+Storage affects the initial values. The first violation of the
+exact-real score's post-peak decline comes much later. The
+[interval replay](experiments/sigmoid_xor/ROUNDING.md) finds
+a rise from step 32,654,634,628 to 32,654,634,629 of about
+3.43 × 10⁻¹⁶ in nLₙ. The ordinary loss still falls.
+The first unchanged pair of hidden weights occurs around 146.486
+trillion updates. A single unchanged coordinate can move again.
+
+The score first exceeds its value at 19,558 around 199.526 trillion
+updates. At about 484.880 trillion updates, **all seven stored
+parameters become permanently constant**. The remaining loss is about
+3.204405 × 10⁻¹⁴. The score has fallen back below the old peak by
+then. The final crossing follows by dividing that peak by the fixed loss
+and taking the next larger integer.
+
+[XorRounding](XorRounding.lean) proves the two local transitions and
+the score reversal on supplied binary64 words. It verifies one fixed
+point and proves general bounds for rounding decisions and time to
+stationarity. The connection to the initial state and the narrow
+intervals for the late events rely on the external C++ interval
+checker. The [results and reproduction instructions](experiments/sigmoid_xor/ROUNDING.md)
+give the step bounds and arithmetic assumptions.
+
 ## Reproduce the checks
 
 ```sh

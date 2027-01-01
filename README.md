@@ -74,6 +74,12 @@ a finite replay with [verified bounds on all later updates](experiments/sigmoid_
 With [binary64-stored parameters](SIGMOID_BACKPROP.md#does-binary64-storage-preserve-the-peak),
 19,558 still wins through step 100,000. On every infinite stored run,
 the exact scaled loss tends to infinity and has no global maximum.
+An [external interval replay](experiments/sigmoid_xor/ROUNDING.md)
+finds the first subsequent rise from step 32,654,634,628. The score
+first beats the old peak around 199.526 trillion updates, then falls
+back below it. All seven parameters stop changing around 484.880
+trillion updates. [Lean checks](XorRounding.lean) the local reversal
+on supplied words and a fixed point in the terminal region.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion

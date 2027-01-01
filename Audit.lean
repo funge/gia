@@ -1,3 +1,4 @@
+import XorRounding
 import XorStoredPeak
 import XorBridge
 import XorTail
@@ -2546,6 +2547,12 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.XorBridge.bridge
 #audit_axioms GeneralizedIntervalArithmetic.XorBridge.after_replay
 #audit_axioms GeneralizedIntervalArithmetic.XorBridge.global_peak
+#audit_axioms GeneralizedIntervalArithmetic.XorRounding.sound
+#audit_axioms GeneralizedIntervalArithmetic.XorRounding.local_steps
+#audit_axioms GeneralizedIntervalArithmetic.XorRounding.fixed_corner
+#audit_axioms GeneralizedIntervalArithmetic.XorRounding.reversal
+#audit_axioms GeneralizedIntervalArithmetic.XorRounding.switching
+#audit_axioms GeneralizedIntervalArithmetic.XorRounding.settle
 #audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.blocks
 #audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.agreement
 #audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.peak_value

@@ -1371,3 +1371,6 @@ name = "XorStoredGrid"
 
 [[lean_lib]]
 name = "XorStoredPeak"
+
+[[lean_lib]]
+name = "XorRounding"
