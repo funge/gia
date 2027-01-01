@@ -1,3 +1,4 @@
+import XorStoredPeak
 import XorBridge
 import XorTail
 import XorPeakBarrier
@@ -2545,6 +2546,18 @@ import SegmentSearchExamples
 #audit_axioms GeneralizedIntervalArithmetic.XorBridge.bridge
 #audit_axioms GeneralizedIntervalArithmetic.XorBridge.after_replay
 #audit_axioms GeneralizedIntervalArithmetic.XorBridge.global_peak
+#audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.blocks
+#audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.agreement
+#audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.peak_value
+#audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.gap
+#audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.runner_up
+#audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.margin
+#audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.unique
+#audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.loss_floor
+#audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.eventually_above
+#audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.overtaken
+#audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.diverges
+#audit_axioms GeneralizedIntervalArithmetic.XorStoredPeak.no_maximum
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.enclosed
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.linked
 #audit_axioms GeneralizedIntervalArithmetic.XorHundredThousand.checked

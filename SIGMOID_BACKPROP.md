@@ -757,7 +757,8 @@ applies to any infinite continuation with 64-bit words, including one
 starting after the 100,000 certified updates. It neither locates the
 first failure of strict decrease nor distinguishes a plateau from an
 increase. The exact-real argument makes no assumption about rounding
-or native execution.
+or native execution. For the scaled loss, a [stronger result](#does-binary64-storage-preserve-the-peak)
+follows from strict positivity over the finite set of stored models.
 
 The [regression](tests/XorConvergence.lean) checks the transition between
 proofs, specializes descent at step 10¹² and checks the four limiting
@@ -1241,6 +1242,58 @@ lake env lean tests/XorScaledDescent.lean
 lake env lean tests/XorPeak.lean
 lake env lean tests/XorTail.lean
 lake env lean tests/XorBridge.lean
+python3 -B experiments/sigmoid_xor/check_scaled.py
+```
+
+### Does binary64 storage preserve the peak?
+
+**Yes through 100,000 updates. No over an infinite run.**
+[Lean proves](XorStoredPeak.lean) that 19,558 is the unique maximizer
+of nLₙ among all 100,001 certified stored states. Step 19,559 is the
+unique runner-up. Their gap is strictly between 2.7 × 10⁻¹⁰ and
+2.8 × 10⁻¹⁰. The stored peak lies strictly between 17.340253848763
+and 17.340253848766.
+
+Here Lₙ is the exact sum of the four half-squared errors at the decoded
+parameters. The step index and multiplication are exact. The stored
+run rounds each exact batch derivative once to binary64, halves it
+exactly, and rounds each subtraction to nearest with ties to even.
+Rounding intermediate sigmoid calculations or the reported loss would
+change the question.
+
+**Finite comparison.** The [existing replay](XorHundredThousand.lean)
+bounds the difference between the two losses by 5 × 10⁻¹⁷ at every
+certified index. Multiplying by n costs at most 5 × 10⁻¹² in the
+scaled comparison. To separate the two leaders, [a short replay](XorStoredGrid.lean)
+starts at the certified exact-real box at 16,800 and checks ten-step
+blocks on a grid with 144 fractional bits. Lean bounds the exact scores
+at 19,557 through 19,560. Strict monotonicity on each side of the
+exact-real peak bounds every other score by one of the two outer values.
+The error allowance leaves both places unchanged.
+
+The [independent numerical replay](experiments/sigmoid_xor/check_scaled.py)
+gives about 17.340253848763864 at the stored peak and finds a single
+turn through 100,000. The stored Lean proof certifies the top two places
+and their separation. It does not assert monotonicity of every stored
+pair on this interval.
+
+**Infinite continuation.** Every finite real logit has sigmoid output
+strictly between zero and one. The Boolean targets therefore give
+strictly positive exact loss at every stored model. Seven binary64 words
+have only finitely many configurations, so their losses share a positive
+lower bound c. Consequently nLₙ ≥ nc tends to infinity, even if training
+never reaches a fixed point. This proves that no index is a global
+maximizer on an infinite stored run.
+
+`XorStoredPeak.overtaken` proves that beyond some common index every
+seven-word model exceeds the stored score at 19,558. This gives no
+practical estimate of the first crossing. The certified arithmetic
+trace ends at 100,000. The argument applies to any infinite continuation
+with finite binary64 parameters, regardless of the update rule.
+
+```sh
+lake build XorStoredPeak
+lake env lean tests/XorStoredPeak.lean
 python3 -B experiments/sigmoid_xor/check_scaled.py
 ```
 

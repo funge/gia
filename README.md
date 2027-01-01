@@ -71,6 +71,9 @@ on the scale log log n / (n (log n)⁵).
 [Lean proves](XorBridge.lean) strict increase up to that step and strict
 decrease forever afterward for the exact-real run. The proof combines
 a finite replay with [verified bounds on all later updates](experiments/sigmoid_xor/PEAK.md).
+With [binary64-stored parameters](SIGMOID_BACKPROP.md#does-binary64-storage-preserve-the-peak),
+19,558 still wins through step 100,000. On every infinite stored run,
+the exact scaled loss tends to infinity and has no global maximum.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion

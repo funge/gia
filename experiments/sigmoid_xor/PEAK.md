@@ -12,8 +12,10 @@ learning rate 1/2. The claim is
 Sₙ < S₁₉₅₅₈ for every other natural number n. It has no hypotheses.
 [The regression](../../tests/XorBridge.lean) restates it for the original
 seven parameters, batch and update rule, including equality only at the
-peak. The scope is exact-real training. Stored binary64 iterates can
-follow a different path.
+peak. The scope is exact-real training. The separate
+[binary64 storage theorem](../../SIGMOID_BACKPROP.md#does-binary64-storage-preserve-the-peak)
+gives the same winner through 100,000 updates and rules out a global
+maximum for every infinite stored run.
 
 ## Check the Lean proof
 
