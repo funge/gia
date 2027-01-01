@@ -1365,3 +1365,9 @@ name = "XorBridgePaths6"
 
 [[lean_lib]]
 name = "XorBridge"
+
+[[lean_lib]]
+name = "XorStoredGrid"
+
+[[lean_lib]]
+name = "XorStoredPeak"
