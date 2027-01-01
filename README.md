@@ -79,7 +79,9 @@ finds the first subsequent rise from step 32,654,634,628. The score
 first beats the old peak around 199.526 trillion updates, then falls
 back below it. All seven parameters stop changing around 484.880
 trillion updates. [Lean checks](XorRounding.lean) the local reversal
-on supplied words and a fixed point in the terminal region.
+on supplied words and [proves](XorTerminal.lean) permanent stationarity
+within 1,256,948 updates of entering the terminal box. The replay
+supplies the entry bound.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion

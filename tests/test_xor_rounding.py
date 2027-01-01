@@ -28,6 +28,16 @@ def state(name):
     return [D.from_float(t) for t in (d, d, w, w, b, v, c)]
 
 
+def terminal_box():
+    """Decode the Lean endpoints in the external checker's magnitude order."""
+    source = (ROOT / "XorTerminal.lean").read_text()
+    bands = {name: (lo, hi) for name, lo, hi in
+             re.findall(r"def ([A-Z]) : Band := ⟨(\d+),(\d+),", source)}
+    return [[D.from_float(sign * xor.decode(bands[name][i]))
+             for name, sign in zip("VCDBW", (-1, 1, -1, 1, -1), strict=True)]
+            for i in (0, 1)]
+
+
 def step(p):
     loss, *gradient = xor.aggregate(p, [(0, 0)] * 4, 1)
     return loss, [D.from_float(float(x) - float(g)/2)
@@ -65,6 +75,20 @@ class RoundingTests(unittest.TestCase):
                 self.assertEqual(y-x, D.from_float(math.ulp(float(y))))
             self.assertLess((n+1)*step(repeat)[0], n*c)
 
+    def test_terminal_widths_and_updates(self):
+        with localcontext() as ctx:
+            ctx.prec = 90
+            lo, hi = terminal_box()
+            widths = [(y-x)/D.from_float(math.ulp(float(x))) for x, y in zip(lo, hi)]
+            self.assertEqual(widths, [430920, 355018, 471010, 496856, 72045])
+            self.assertEqual(sum(widths[:3]), 484879744195107 - 484879742938159)
+            for corner, expected in ((lo, [-1, -1, 0, 0, 0, -1, 1]), (hi, [0] * 7)):
+                v, c, d, bias, w = corner
+                p = [-d, -d, -w, -w, bias, -v, c]
+                _, q = step(p)
+                ticks = [(y-x)/D.from_float(math.ulp(float(x))) for x, y in zip(p, q)]
+                self.assertEqual(ticks, expected)
+
     def test_fixed_corner(self):
         with localcontext() as ctx:
             ctx.prec = 90
@@ -101,6 +125,7 @@ def check_log(path):
             v, c, d, bias, w = hi
             test.assertEqual([-d, -d, -w, -w, bias, -v, c], state("corner"))
         else:
+            test.assertEqual([lo, hi], terminal_box())
             # Compare the fine run to every published event bracket.
             rows = [row for row in (HERE / "ROUNDING.md").read_text().splitlines()
                     if row.startswith("| First ")]
