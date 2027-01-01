@@ -1211,8 +1211,9 @@ a single decrease. The proof therefore returns to the discrete updates.
 
 **The unique maximum occurs after 19,558 updates.** For this exact-real
 run, Sₙ increases strictly through that point and decreases strictly from
-there on. This result combines a Lean proof and an external interval
-argument. The eventual decrease theorem by itself gives no explicit N.
+there on. [`XorBridge.global_peak`](XorBridge.lean) proves both strict
+inequalities and uniqueness over all natural numbers without any
+hypotheses. The earlier asymptotic result gives no explicit starting step.
 
 [Lean verifies](XorPeakFinite.lean) every consecutive comparison from
 step 0 through step 100,000. In particular, `XorPeak.rising`,
@@ -1223,23 +1224,24 @@ original seven parameters and training rule. For scale, the independent
 near 17.34025384876419 and neighboring changes of about
 +8.41 × 10⁻¹⁰ and −2.77 × 10⁻¹⁰.
 
-For the infinite extension, [the proof and reproduction instructions](experiments/sigmoid_xor/PEAK.md)
-start at the decimal box in `XorPeak.restart`. An external checker
-encloses the discrete updates until a set of inequalities becomes
-invariant. [Lean verifies the comparison lemma](XorPeakBarrier.lean)
-that preserves the two loss bounds given local estimates.
-`XorPeak.global_of_afterReplay` takes strict decrease from step 100,000
-as an explicit premise. The interval estimates and their connection to
-the training recurrence are outside the Lean kernel. The result makes
-no assertion about a binary64-stored trajectory.
+Starting with `XorPeak.restart`, Lean covers the rest of the run by
+2,344 overlapping enclosures in the readout coordinate and a single
+[invariant region](XorTailInvariant.lean) for large readouts. Every
+update strictly decreases S and stays in the covered set. This supplies
+the premise of `XorPeak.global_of_afterReplay`, including the first
+update after the replay. The [proof guide](experiments/sigmoid_xor/PEAK.md)
+explains the exact differences and how to regenerate the enclosures.
+The [global regression](tests/XorBridge.lean) states the result directly
+for the seven-parameter training rule. The binary64-stored trajectory
+remains outside this theorem.
 
 ```sh
-lake build XorScaledDescent XorPeakBarrier
+lake build XorBridge
 lake env lean tests/XorScaledDescent.lean
 lake env lean tests/XorPeak.lean
+lake env lean tests/XorTail.lean
+lake env lean tests/XorBridge.lean
 python3 -B experiments/sigmoid_xor/check_scaled.py
-clang++ -std=c++20 -O2 -ffp-contract=off experiments/sigmoid_xor/check_peak.cpp -o /tmp/xorpeak
-/tmp/xorpeak
 ```
 
 ## Reproduce the checks

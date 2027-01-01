@@ -11,6 +11,8 @@ import unittest
 PROJECT = pathlib.Path(__file__).resolve().parents[1]
 EXECUTABLE_CLIENTS = {"experiments/sigmoid_xor/Rate.lean", "experiments/sigmoid_xor/Main.lean", "experiments/activation_boundaries/Main.lean", "hardware/MixedMain.lean", "hardware/Main.lean", "experiments/accuracy_search/Main.lean", "experiments/key_two_corner/Main.lean"}
 SEMANTIC_FIXTURES = {
+    "XorBridge.lean": "GeneralizedIntervalArithmetic.XorBridgeChecks",
+    "XorTail.lean": "GeneralizedIntervalArithmetic.XorTailChecks",
     "XorPeak.lean": "GeneralizedIntervalArithmetic.XorPeakChecks",
     "XorScaledDescent.lean": "GeneralizedIntervalArithmetic.XorScaledDescentChecks",
     "XorCorrection.lean": "GeneralizedIntervalArithmetic.XorCorrectionChecks",

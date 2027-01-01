@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
 using namespace std;
 void require(bool b, int l) {
   if (!b) {
@@ -223,20 +224,40 @@ void entry(I v, Vec<I> y) {
   CHECK((H - 8 * L - jConst * sq(x) - 28 * x * L).l > 0 && (11 * L - H).l > 0);
 }
 
-void bridge() {
+// For Lean proposals use wider slabs, averaging several midpoint slopes.
+// The proposals are only hints. Lean checks the discrete inequalities
+// directly, including all transfers and the first and last enclosures.
+Vec<I> proposalSlope(double v, I dur, Vec<I> y, const Vec<double>& a) {
+  int count = static_cast<int>(ceil(dur.h / .025));
+  I dx = dur / count, drop, step;
+  for (int i = 0; i < count; i++) {
+    auto left = rhs(v + i * dx, y, drop, step);
+    Vec<I> half;
+    for (int j = 0; j < N; j++)
+      half[j] = y[j].mid() + dx * .5 * left[j].mid();
+    auto mid = rhs(v + (i + .5) * dx, half, drop, step);
+    for (int j = 0; j < N; j++)
+      y[j] = y[j].mid() + dx * mid[j].mid();
+  }
+  for (int j = 0; j < N; j++)
+    y[j] = (y[j] - a[j]) / dur;
+  return y;
+}
+
+void bridge(bool propose) {
   double v = 19.487186875938;
   I start;
   auto init = restart(start);
   CHECK(start.l >= v);
-  double overlap = (start - v).h;
+  double overlap = propose ? 1e-9 : (start - v).h;
   Vec<double> a, rad, prior{}, growth{};
   for (int i = 0; i < N; i++) {
     a[i] = init[i].mid();
-    rad[i] = (init[i] - a[i]).mag();
+    rad[i] = (init[i] - a[i]).mag() + (propose ? 1e-7 : 0);
   }
   int n = 0;
   for (; v < 251; n++) {
-    double end = v + .01;
+    double end = v + (propose ? min(.044 * pow(v / 20, 1.65), .102) : .01);
     I dur = I(end) - v, span(0, dur.h);
     CHECK(overlap >= 0 && overlap < dur.l);
     I drop, step;
@@ -244,10 +265,15 @@ void bridge() {
     for (int i = 0; i < N; i++)
       y[i] = a[i];
     // Midpoint slope proposal. Acceptance only uses the inequalities below.
-    auto mid = rhs(I(v), y, drop, step);
-    for (int i = 0; i < N; i++)
-      y[i] = a[i] + dur * .5 * mid[i];
-    mid = rhs(v + dur * .5, y, drop, step);
+    Vec<I> mid;
+    if (propose) {
+      mid = proposalSlope(v, dur, y, a);
+    } else {
+      mid = rhs(I(v), y, drop, step);
+      for (int i = 0; i < N; i++)
+        y[i] = a[i] + dur * .5 * mid[i];
+      mid = rhs(v + dur * .5, y, drop, step);
+    }
     Vec<double> b, r, B, w;
     for (int i = 0; i < N; i++) {
       b[i] = mid[i].mid();
@@ -256,11 +282,13 @@ void bridge() {
       r[i] = (I(rad[i]) +
               I(overlap) * ((I(prior[i]) - b[i] + sym(abs(growth[i]))).mag() + 10 * I(rad[i])))
                  .h;
-      w[i] = 1.2 * r[i] + 1e-15;
+      if (propose)
+        r[i] = r[i] + 1e-13 * abs(a[i]) + 1e-22;
+      w[i] = propose ? 1.05 * r[i] + 1e-22 : 1.2 * r[i] + 1e-15;
       B[i] = 0;
     }
     for (int it = 0;; it++) {
-      CHECK(it < 15);
+      CHECK(it < (propose ? 20 : 15));
       Vec<D> box;
       for (int i = 0; i < N; i++)
         box[i] = D(a[i] + span * b[i] + sym(w[i]), i);
@@ -279,16 +307,18 @@ void bridge() {
         I err = residual[i] - b[i] + vel * sym(dur.h * .5);
         // Diagonal contribution is signed. Off-diagonal terms use magnitudes.
         auto needed = [&](I t) {
-          I rhs0 = I(err.mag()) + J[i].g[i] * (r[i] + t * B[i]);
+          // Solve for the diagonal contribution to B directly on wider slabs.
+          I radius = propose ? I(r[i]) : r[i] + t * B[i];
+          I rhs0 = I(err.mag()) + J[i].g[i] * radius;
           for (int j = 0; j < N; j++)
             if (i != j)
               rhs0 = rhs0 + J[i].g[j].mag() * (r[j] + t * B[j]);
-          return rhs0.h;
+          return propose ? (rhs0 / (1 - t * J[i].g[i].h)).h : rhs0.h;
         };
         CHECK((1 + dv.f * J[i].g[i]).l > 0);
-        double req = max({needed(0), needed(dur), (-9 * I(rad[i])).h});
+        double req = max({needed(0), needed(dur), ((propose ? -8 : -9) * I(rad[i])).h});
         if (req > B[i] || it == 0) {
-          B[i] = req + .05 * abs(req) + 1e-28;
+          B[i] = req + .05 * abs(req) + (propose ? 1e-14 : 1e-28);
           ok = false;
         }
         if ((r[i] + span * B[i]).h > w[i]) {
@@ -311,7 +341,14 @@ void bridge() {
       for (int i = 0; i < N; i++)
         certified = certified + z.g[i] * sym(w[i]);
       CHECK(certified.l > 0 && dv.f.h < dur.l);
-      overlap = dv.f.h;
+      overlap = propose ? 1.1 * dv.f.h + 1e-15 : dv.f.h;
+      if (propose) {
+        printf("%.17g %.17g %.17g", v, end, overlap);
+        for (const auto& vec : {a, b, r, B})
+          for (double x : vec)
+            printf(" %.17g", x);
+        putchar('\n');
+      }
       for (int i = 0; i < N; i++) {
         I next = a[i] + dur * b[i];
         a[i] = next.mid();
@@ -328,7 +365,8 @@ void bridge() {
   for (int i = 0; i < N; i++)
     exitBox[i] = a[i] + sym(rad[i]) + I(0, overlap) * (prior[i] + sym(abs(growth[i])));
   entry(I(v) + I(0, overlap), exitBox);
-  printf("Restart, %d slabs and invariant entry passed.\n", n);
+  if (!propose)
+    printf("Restart, %d slabs and invariant entry passed.\n", n);
 }
 
 // Analytic cancellations and the induction using these bounds are in PEAK.md.
@@ -368,10 +406,13 @@ void barriers() {
   puts("Tail bounds passed on 11880 cells.");
 }
 
-int main() {
+int main(int argc, char** argv) {
   static_assert(numeric_limits<double>::is_iec559 && numeric_limits<double>::digits == 53);
   CHECK(fegetround() == FE_TONEAREST && nextafter(0., 1.) > 0 && dn(0.) < 0);
-  bridge();
-  barriers();
+  bool propose = argc == 2 && string_view(argv[1]) == "--propose";
+  CHECK(argc == 1 || propose);
+  bridge(propose);
+  if (!propose)
+    barriers();
   return 0;
 }

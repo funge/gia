@@ -1215,3 +1215,153 @@ name = "XorPeakFinite"
 
 [[lean_lib]]
 name = "XorPeakBarrier"
+
+[[lean_lib]]
+name = "XorTailChange"
+
+[[lean_lib]]
+name = "XorTailFrame"
+
+[[lean_lib]]
+name = "XorTailLogits"
+
+[[lean_lib]]
+name = "XorTailDynamics"
+
+[[lean_lib]]
+name = "XorTailCoordinates"
+
+[[lean_lib]]
+name = "XorTailBounds"
+
+[[lean_lib]]
+name = "XorTailInvariant"
+
+[[lean_lib]]
+name = "XorTailSeries"
+
+[[lean_lib]]
+name = "XorTailErrors"
+
+[[lean_lib]]
+name = "XorTailCertificate"
+
+[[lean_lib]]
+name = "XorTail"
+
+[[lean_lib]]
+name = "XorBridgeGrid"
+
+[[lean_lib]]
+name = "XorBridgePart0"
+
+[[lean_lib]]
+name = "XorBridgePart1"
+
+[[lean_lib]]
+name = "XorBridgePart2"
+
+[[lean_lib]]
+name = "XorBridgePart3"
+
+[[lean_lib]]
+name = "XorBridgePart4"
+
+[[lean_lib]]
+name = "XorBridgePart5"
+
+[[lean_lib]]
+name = "XorBridgePart6"
+
+[[lean_lib]]
+name = "XorBridgePart7"
+
+[[lean_lib]]
+name = "XorBridgePart8"
+
+[[lean_lib]]
+name = "XorBridgePart9"
+
+[[lean_lib]]
+name = "XorBridgePart10"
+
+[[lean_lib]]
+name = "XorBridgePart11"
+
+[[lean_lib]]
+name = "XorBridgePart12"
+
+[[lean_lib]]
+name = "XorBridgePart13"
+
+[[lean_lib]]
+name = "XorBridgePart14"
+
+[[lean_lib]]
+name = "XorBridgePart15"
+
+[[lean_lib]]
+name = "XorBridgePart16"
+
+[[lean_lib]]
+name = "XorBridgePart17"
+
+[[lean_lib]]
+name = "XorBridgePart18"
+
+[[lean_lib]]
+name = "XorBridgePart19"
+
+[[lean_lib]]
+name = "XorBridgePart20"
+
+[[lean_lib]]
+name = "XorBridgeArithmetic"
+
+[[lean_lib]]
+name = "XorBridgeSlope"
+
+[[lean_lib]]
+name = "XorBridgeField"
+
+[[lean_lib]]
+name = "XorBridgeSlab"
+
+[[lean_lib]]
+name = "XorBridgeFace"
+
+[[lean_lib]]
+name = "XorBridgeStep"
+
+[[lean_lib]]
+name = "XorBridgePath"
+
+[[lean_lib]]
+name = "XorBridgeStart"
+
+[[lean_lib]]
+name = "XorBridgeEnd"
+
+[[lean_lib]]
+name = "XorBridgePaths0"
+
+[[lean_lib]]
+name = "XorBridgePaths1"
+
+[[lean_lib]]
+name = "XorBridgePaths2"
+
+[[lean_lib]]
+name = "XorBridgePaths3"
+
+[[lean_lib]]
+name = "XorBridgePaths4"
+
+[[lean_lib]]
+name = "XorBridgePaths5"
+
+[[lean_lib]]
+name = "XorBridgePaths6"
+
+[[lean_lib]]
+name = "XorBridge"
