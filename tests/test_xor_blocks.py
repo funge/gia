@@ -86,6 +86,21 @@ class BlockTests(unittest.TestCase):
                 changes = sum(a != b for a, b in zip(increments, increments[1:]))
                 self.assertEqual(changes, 489 if name == "rapid" else count-1)
 
+    def test_quadratic_continuation(self):
+        short = (ROOT / "XorShortRuns.lean").read_text()
+        quad = (ROOT / "XorQuadraticRuns.lean").read_text()
+        words = re.search(r"def prefixEnd : Point := ⟨([^⟩]+)⟩", short)[1]
+        endpoint = re.search(r"def stop : Point := ⟨([^⟩]+)⟩", quad)[1]
+        p = list(map(int, words.split(",")))
+        with localcontext() as ctx:
+            ctx.prec = 90
+            for _ in range(100128, 101024):
+                raw = self.step(p)
+                self.assertEqual(raw[0], raw[1])
+                self.assertEqual(raw[2], raw[3])
+                p = [raw[0], raw[2], *raw[4:]]
+        self.assertEqual(p, list(map(int, endpoint.split(","))))
+
     def compare_step(self, p, ticks, j):
         words = [x+j*k for x, k in zip(p, ticks, strict=True)]
         raw = self.step(words)
