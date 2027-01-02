@@ -307,21 +307,21 @@ and terminal-box entry claims have the same scope as before.
 
 The paired timings are CPU seconds on Apple Silicon for two trials.
 Each case starts a fresh Lean process, generates proposals and proves
-the same endpoint using `decide +kernel`. Imports alone took 1.66 and
-2.16 seconds. Other builds ran concurrently, including the full test
+the same endpoint using `decide +kernel`. Imports alone took 1.70 and
+2.00 seconds. Other builds ran concurrently, including the full test
 suite in the second trial. Compare the two methods within each trial.
 
 | Starting step | Updates | Individual checks, first → second order | First order (s) | Second order (s) |
 |---:|---:|---:|---:|---:|
-| 100,000 | 128 | 128 → 4 | 17.14 / 23.71 | 12.68 / 18.46 |
-| 1,000,000 | 128 | 124 → 0 | 17.16 / 24.13 | 5.64 / 8.57 |
-| 10,000,000 | 128 | 0 → 0 | 6.72 / 9.73 | 5.53 / 8.90 |
-| 30,000,000 | 512 | 0 → 0 | 8.72 / 12.19 | 15.54 / 19.65 |
+| 100,000 | 128 | 128 → 4 | 18.05 / 23.04 | 12.86 / 17.82 |
+| 1,000,000 | 128 | 124 → 0 | 18.10 / 23.51 | 6.07 / 8.58 |
+| 10,000,000 | 128 | 0 → 0 | 7.21 / 9.69 | 6.13 / 8.44 |
+| 30,000,000 | 512 | 0 → 0 | 9.07 / 12.60 | 15.74 / 22.03 |
 
 The first-order baseline uses the same proposal strategy as the
 previous section. Second-order replay uses groups of 128 and tries
 lengths 128, 64, 32, 16 and 8 for the three later samples. At one
-million it certifies all 128 updates in one window and runs 2.8–3.0
+million it certifies all 128 updates in one window and runs 2.7–3.0
 times faster. At 30 million, checking the supplied path and quadratic
 residuals costs more than the first-order method, even though four
 quadratic windows suffice. These results favor keeping both methods.

@@ -48,4 +48,7 @@ theorem shapes :
     (million.map Piece.count) = [128] := by decide +kernel
 
 end GeneralizedIntervalArithmetic.XorQuadraticChecks
+
+-- Guard the shared evaluator as imported by both specializations.
+#audit_namespace GeneralizedIntervalArithmetic.XorFormBatch
 #audit_namespace GeneralizedIntervalArithmetic.XorQuadraticChecks

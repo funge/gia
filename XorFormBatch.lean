@@ -22,13 +22,18 @@ structure Row (α : Type) where
   hiddenDelta : α
   readout : α
 
+@[nospecialize]
+-- Keep the higher-order evaluator shared at compile time. Specializations
+-- introduce opaque compiler declarations in the audited namespace.
 def factor (y : α) := y * (literal (scale Q) - y)
+@[nospecialize]
 def row (v h o : α) (t : ℤ) : Row α :=
   let a := activate h
   let y := activate (o + v*a)
   let δ := (y - literal t) * factor literal y
   ⟨δ,δ*v*factor literal a,δ*a⟩
 
+@[nospecialize]
 def slopes (m : Five α) : Five α :=
   let r := row literal activate m.v m.b m.c 0
   let s := row literal activate m.v (m.b+m.w) (m.c+m.d) (scale Q)
