@@ -78,10 +78,12 @@ An [external interval replay](experiments/sigmoid_xor/ROUNDING.md)
 finds the first subsequent rise from step 32,654,634,628. The score
 first beats the old peak around 199.526 trillion updates, then falls
 back below it. All seven parameters stop changing around 484.880
-trillion updates. [Lean checks](XorRounding.lean) the local reversal
-on supplied words and [proves](XorTerminal.lean) permanent stationarity
-within 1,256,948 updates of entering the terminal box. The replay
-supplies the entry bound.
+trillion updates. [Lean checks](XorBlockReplay.lean) the stored trajectory
+from the start through 100,002 updates. From supplied later states it
+checks 20,000 updates around the reversal and a billion updates in
+one block. [Lean proves](XorTerminal.lean) permanent stationarity
+within 1,256,948 updates of entering the terminal box. The external
+replay still supplies the intervening states and the entry bound.
 
 The [symbolic sine/root trace](SYMBOLIC_TRACE.md) closes the final concrete
 Chapter 2 example identified by the audit. See the [conditional scoped completion

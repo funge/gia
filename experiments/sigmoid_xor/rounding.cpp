@@ -254,18 +254,29 @@ void prefix() {
   puts("Matched the 100,000 checkpoint and confirmed the single turn on the prefix.");
 }
 // Print the five independent signed words in the Lean fixture order.
-void words(V p) {
+void words(V p, bool newline = true) {
   for (double x : {-p[2], -p[4], p[3], -p[0], p[1]})
     printf(" %llu", static_cast<unsigned long long>(bit_cast<uint64_t>(x)));
-  puts("");
+  if (newline)
+    puts("");
 }
+
+// The sample windows are half open. Keep the original step verifier
+// and shorten proposals at their boundaries to expose the exact words.
+constexpr N turnStart = 32654624628LL, turnEnd = 32654644628LL, lateStart = 7999000000000LL;
 N firstRise = 0;
-N replay(V &p, N stop) {
+N replay(V &p, N stop, bool emit = false) {
   V prev{};
-  N n = 100000, blocks = 0;
+  N n = 100000, blocks = 0, singles = 0;
+  bool crossed = false;
   while (n < stop) {
     auto e = field(between(p, p));
     V m = delta(p, e.d);
+    N limit = stop;
+    if (emit)
+      for (N edge : {turnStart, turnEnd, lateStart})
+        if (n < edge)
+          limit = min(limit, edge);
     N t = 1;
     EACH
       CHECK(e.d[i].l > 0 && m[i] > 0 && m[i] < p[i] / 4);
@@ -277,7 +288,7 @@ N replay(V &p, N stop) {
         jump = min(jump, n * ((e.d[i].mid() - m[i]) + u * .5) / m[i]);
         jump = min(jump, (ldexp(1., ilogb(p[i]) + 1) - p[i]) / m[i]);
       }
-      t = min(stop - n, max(N(1), N(ceil(jump))));
+      t = min(limit - n, max(N(1), N(ceil(jump))));
     }
     for (;;) {
       V q = add(p, m, t);
@@ -332,6 +343,20 @@ N replay(V &p, N stop) {
         }
       }
       if (ok) {
+        if (emit) {
+          if (t == 1)
+            singles++;
+          bool boundary = false;
+          if (!crossed)
+            EACH
+              boundary |= ilogb(p[i]) != ilogb(q[i]);
+          crossed |= boundary;
+          if (n < 100002 || boundary || (n >= turnStart && n < turnEnd) || n >= lateStart) {
+            printf("%s %lld %lld", boundary ? "boundary" : "block", n, t);
+            words(p, false);
+            words(q);
+          }
+        }
         if (!firstRise)
           prev = add(p, m, t - 1);
         p = q;
@@ -343,6 +368,8 @@ N replay(V &p, N stop) {
     }
     blocks++;
   }
+  if (emit)
+    printf("Single steps %lld, longer blocks %lld\n", singles, blocks - singles);
   printf("Reached %lld after %lld blocks (%lld MPFR)", n, blocks, slow);
   show(p);
   return n;
@@ -562,12 +589,15 @@ void late(V pt, N n, double tol) {
 }
 
 int main(int argc, char **argv) {
-  CHECK(argc == 1 || (argc == 2 && string_view(argv[1]) == "--coarse"));
+  bool emit = argc == 2 && string_view(argv[1]) == "--blocks";
+  CHECK(emit || argc == 1 || (argc == 2 && string_view(argv[1]) == "--coarse"));
   CHECK(fegetround() == FE_TONEAREST && dn(0) < 0 && up(0) > 0);
   initExp();
   prefix();
   V p = seed();
-  N n = replay(p, 8000000000000LL);
+  N n = replay(p, 8000000000000LL, emit);
   CHECK(firstRise);
+  if (emit)
+    return 0;
   late(p, n, argc > 1 ? 10000 : 1000);
 }

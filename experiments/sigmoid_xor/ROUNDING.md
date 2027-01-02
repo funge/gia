@@ -51,6 +51,9 @@ gives the first index from which the score stays strictly above P forever.
 * [The existing Lean proof](../../XorStoredPeak.lean) gives
   `17.340253848763 < P < 17.340253848766` and the unique winner through
   100,000 updates.
+* [XorBlockReplay.lean](../../XorBlockReplay.lean) continues the stored
+  parameters to 100,002 and checks [three later windows](#lean-constant-displacement-blocks)
+  from supplied starting words.
 * [XorRounding.lean](../../XorRounding.lean) checks both updates on the
   three supplied word vectors around the reversal, including all seven
   rounded gradients and subtractions. It proves both score comparisons
@@ -72,7 +75,8 @@ gives the first index from which the score stays strictly above P forever.
 The protocol rounds the exact batch gradient once to binary64, halves it
 exactly and rounds each subtraction to nearest with ties to even. The
 external argument allows a gradient halfway case and does not prove
-`StrictNearest` at every step. The local Lean witnesses do prove it.
+`StrictNearest` at every step. The two local witnesses in `XorRounding`
+prove strict gradient rounding. The block checker allows gradient ties.
 A training program rounding intermediate sigmoid values, accumulating
 rounded gradients, or reporting a rounded score can behave differently.
 
@@ -104,6 +108,69 @@ checks all 32 corners of the final rectangle at 90 decimal digits.
 For the default run it also matches the ten printed endpoints, after
 restoring the parameter signs, against the raw words in Lean.
 For routine tests it can also run without the long log.
+
+## Lean constant-displacement blocks
+
+A proposal gives a length and five positive integer increments in raw
+word order (d, w, b, v, c). Both direct weights use d and both hidden
+weights use w. [The checker](../../XorBlocks.lean) derives the path
+`word(j) = word(0) + j * increment` from the supplied starting words.
+For negative parameters increasing the raw word increases the magnitude.
+`Block.replay` proves equality for every index through the endpoint.
+`Block.trace` gives the same result for any sequence with nearest-even
+witnesses at each update. `verify_sound` chains blocks and individually
+checked updates, checking both the total length and final words.
+
+| Start | End | Lean result | Source of starting words |
+|---:|---:|---|---|
+| 100,000 | 100,002 | Two updates linked to the initial model | Lean prefix |
+| 383,935 | 383,936 | Output bias crosses 16 in a single update | External replay |
+| 32,654,624,628 | 32,654,644,628 | Two blocks of 10,000 and the local score reversal | External replay |
+| 7,999,000,000,000 | 8,000,000,000,000 | One block of a billion updates | External replay |
+
+[The rounding proof](../../XorBlockRound.lean) checks each parameter
+stays in a single normal binade with fixed sign and spacing u. Its
+decoded value then changes by a signed stride s. For a block of length
+m, enclose the exact summed gradient g for all 0 ≤ j < m. Check
+nearest-even rounding at both ends of this enclosure. Monotonicity
+bounds the rounded gradient even when its value changes. The test
+
+    −u < 2s + RN(g) < u
+
+puts the result of subtracting half the rounded gradient strictly
+within half a spacing of the proposed next word. A subtraction tie or
+a change of binade needs a separate check. The single-update fallback
+accepts subtraction ties when the existing checker proves the even choice.
+
+[The gradient proof](../../XorBlockSlope.lean) keeps the same index j
+through the batch. It encloses each intermediate as c + j r, where
+c is its starting value and the secant coefficient r can vary with j.
+Products use the exact identity
+`xy = cₓcᵧ + j (cₓrᵧ + y rₓ)`. Sigmoid uses the mean value theorem
+and an interval bound on its derivative. A [Lean regression](../../tests/XorBlocks.lean)
+shows why this matters. Independent parameter intervals reject both
+10,000-step blocks. Tracking j certifies both, with the direct increment
+changing from 8,606 to 8,605 at their join.
+
+To regenerate the proposals, compile the C++ program as above and run
+
+```sh
+lake build XorBlockReplay
+lake env lean tests/XorBlocks.lean
+/tmp/xor-rounding --blocks > /tmp/xor-blocks.log
+python3 -B experiments/sigmoid_xor/emit_blocks.py < /tmp/xor-blocks.log > /tmp/XorExport.lean
+lake env lean /tmp/XorExport.lean
+python3 -B tests/test_xor_blocks.py
+```
+
+The exporter stops at eight trillion and prints only the four windows.
+It splits proposals at window boundaries. On Apple Silicon this run used
+45,850,004 single updates and 33,991,658 longer blocks after 100,000.
+These counts depend on the proposal strategy. The Python script merges
+adjacent equal increments within each window. Lean checks the proposals
+again from the named starting words using kernel reduction. Neither
+program is trusted for these checks. Proving entry into the later
+windows and excluding earlier score reversals remain open in Lean.
 
 ## Arithmetic assumptions
 

@@ -1287,8 +1287,8 @@ maximizer on an infinite stored run.
 
 `XorStoredPeak.overtaken` proves that beyond some common index every
 seven-word model exceeds the stored score at 19,558. This gives no
-practical estimate of the first crossing. The certified arithmetic
-trace ends at 100,000. The argument applies to any infinite continuation
+practical estimate of the first crossing. The score comparison
+ends at 100,000. The argument applies to any infinite continuation
 with finite binary64 parameters, regardless of the update rule.
 
 ```sh
@@ -1319,6 +1319,23 @@ the score reversal on supplied binary64 words. It verifies one fixed
 point and proves general bounds for rounding decisions and time to
 stationarity. The [external interval replay](experiments/sigmoid_xor/ROUNDING.md)
 connects the supplied states to the initial values and bounds the crossings.
+
+## Checking long runs of identical word displacements
+
+[XorBlocks](XorBlocks.lean) proves that a successful block check
+determines all seven stored words at **every** step of the block.
+The gradient can change while the rounded parameter displacement
+stays fixed. Keeping a shared step index through the batch gradient
+lets Lean certify two consecutive 10,000-step blocks around the
+reversal. Using independent parameter intervals fails both checks.
+
+[XorBlockReplay](XorBlockReplay.lean) links the 100,000-step proof
+to the stored update rule and continues it through step 100,002.
+The reversal window and a separate billion-step block ending at
+eight trillion still require their starting words. The
+[block certificates](experiments/sigmoid_xor/ROUNDING.md#lean-constant-displacement-blocks)
+leave the gaps between windows open, including the question of
+whether the reversal is the first one after the peak.
 
 ## Permanent stationarity after box entry
 
