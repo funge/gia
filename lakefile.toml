@@ -1404,3 +1404,21 @@ name = "XorShortReplay"
 
 [[lean_lib]]
 name = "XorShortRuns"
+
+[[lean_lib]]
+name = "XorCurvature"
+
+[[lean_lib]]
+name = "XorQuadratic"
+
+[[lean_lib]]
+name = "XorQuadraticReplay"
+
+[[lean_lib]]
+name = "XorQuadraticRuns"
+
+[[lean_lib]]
+name = "XorQuadraticPlan"
+
+[[lean_lib]]
+name = "XorFormBatch"

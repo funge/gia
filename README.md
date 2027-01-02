@@ -78,8 +78,10 @@ An [external interval replay](experiments/sigmoid_xor/ROUNDING.md)
 finds the first subsequent rise from step 32,654,634,628. The score
 first beats the old peak around 199.526 trillion updates, then falls
 back below it. All seven parameters stop changing around 484.880
-trillion updates. [Lean checks](XorShortRuns.lean) the stored trajectory
-from the start through 100,128 updates. From supplied later states it
+trillion updates. [Lean checks](XorQuadraticRuns.lean) the stored trajectory
+from the start through 101,024 updates using
+[second-order gradient bounds](experiments/sigmoid_xor/ROUNDING.md#second-order-gradient-bounds).
+From supplied later states it
 checks [short runs with changing displacements](experiments/sigmoid_xor/ROUNDING.md#lean-replay-with-changing-displacements),
 [20,000 updates around the reversal and a billion updates in one block](XorBlockReplay.lean).
 [Lean proves](XorTerminal.lean) permanent stationarity

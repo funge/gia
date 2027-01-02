@@ -57,6 +57,10 @@ gives the first index from which the score stays strictly above P forever.
 * [XorShortRuns.lean](../../XorShortRuns.lean) extends the continuous
   proof to 100,128 and checks [runs with changing displacements](#lean-replay-with-changing-displacements)
   from supplied words at one, ten and thirty million updates.
+* [XorQuadraticRuns.lean](../../XorQuadraticRuns.lean) uses
+  [second-order gradient bounds](#second-order-gradient-bounds) to reach
+  step 101,024 from initialization and to check 128 updates from the
+  supplied state at one million.
 * [XorRounding.lean](../../XorRounding.lean) checks both updates on the
   three supplied word vectors around the reversal, including all seven
   rounded gradients and subtractions. It proves both score comparisons
@@ -247,6 +251,86 @@ lake build XorShortRuns
 lake env lean tests/XorShort.lean
 python3 -B tests/test_xor_blocks.py
 python3 -B experiments/sigmoid_xor/benchmark_short.py
+```
+
+## Second-order gradient bounds
+
+The first three updates after step 100,000 need individual checks with
+the current proposal settings. A single quadratic window then covers
+the next twelve. A [Lean regression](../../tests/XorQuadratic.lean)
+checks that the first-order method rejects those twelve updates and
+the second-order method accepts them. Changing an intermediate word
+by one spacing while keeping the endpoint fixed fails the check.
+
+For a window of length n, use the signed index j = i − ⌊n/2⌋ for
+input i. A [proposal](../../XorQuadraticReplay.lean) supplies the
+stored words and a quadratic for each of the five independent
+parameters. It estimates the linear and quadratic coefficients from
+the endpoints and center, then bounds the residual over the inputs.
+The resulting form is
+
+    x = c + j (d + j e).
+
+The interval for c absorbs the residual, including small changes caused
+by rounding. Lean checks the residual at every proposed input using
+exact integer operations on the 144-bit fractional grid. The proof
+does not require a smooth path through the rounded parameters.
+
+[XorCurvature](../../XorCurvature.lean) propagates all three coefficient
+intervals. For two forms x and y, the quadratic coefficient of the
+product encloses
+
+    cₓ eᵧ + cᵧ eₓ + (dₓ + j eₓ)(dᵧ + j eᵧ).
+
+This includes the cubic and quartic terms. For sigmoid, Lean proves
+Taylor's formula with a second derivative evaluated between c and x.
+Writing y = σ(z), that derivative is y(1 − y)(1 − 2y). The proof
+encloses it over the whole argument range. Both orders share the
+[four-example batch gradient proof](../../XorFormBatch.lean).
+
+At each signed index the checker evaluates the gradient enclosure,
+widens by one gradient spacing for nearest-even rounding and checks
+the strict subtraction cell of the proposed next word. Each parameter
+must increase in magnitude within one normal binade, and each gradient
+range must fit in its own checked binade. `XorQuadratic.replay` proves
+the endpoint and every intermediate word vector. The [planner](../../XorQuadraticPlan.lean)
+tries shorter lengths after a failed proposal and falls back to the
+existing single-update proof. Only the kernel checks establish a link.
+
+Eight groups of 128 updates link the 100,000-step checkpoint to
+101,024. Trying lengths 16, 14, 12, 10, 8 and 6 gave 102 quadratic
+windows covering 972 updates plus 52 individual checks. The other
+benchmark samples require their starting words. The score comparisons
+and terminal-box entry claims have the same scope as before.
+
+### Cost of second-order replay
+
+The paired timings are CPU seconds on Apple Silicon for two trials.
+Each case starts a fresh Lean process, generates proposals and proves
+the same endpoint using `decide +kernel`. Imports alone took 1.70 and
+2.00 seconds. Other builds ran concurrently, including the full test
+suite in the second trial. Compare the two methods within each trial.
+
+| Starting step | Updates | Individual checks, first → second order | First order (s) | Second order (s) |
+|---:|---:|---:|---:|---:|
+| 100,000 | 128 | 128 → 4 | 18.05 / 23.04 | 12.86 / 17.82 |
+| 1,000,000 | 128 | 124 → 0 | 18.10 / 23.51 | 6.07 / 8.58 |
+| 10,000,000 | 128 | 0 → 0 | 7.21 / 9.69 | 6.13 / 8.44 |
+| 30,000,000 | 512 | 0 → 0 | 9.07 / 12.60 | 15.74 / 22.03 |
+
+The first-order baseline uses the same proposal strategy as the
+previous section. Second-order replay uses groups of 128 and tries
+lengths 128, 64, 32, 16 and 8 for the three later samples. At one
+million it certifies all 128 updates in one window and runs 2.7–3.0
+times faster. At 30 million, checking the supplied path and quadratic
+residuals costs more than the first-order method, even though four
+quadratic windows suffice. These results favor keeping both methods.
+
+```sh
+lake build XorQuadraticRuns
+lake env lean tests/XorQuadratic.lean
+python3 -B tests/test_xor_blocks.py
+python3 -B experiments/sigmoid_xor/benchmark_quadratic.py
 ```
 
 ## Arithmetic assumptions

@@ -1,5 +1,4 @@
-import XorLongBatch
-import XorDescentBounds
+import XorFormBatch
 
 namespace GeneralizedIntervalArithmetic.XorBlocks
 open XorGrid (I Five Enc scale pt add sub mul plus minus times)
@@ -94,84 +93,15 @@ end Form
 
 open Form (Holds literal activate)
 
-def Tracks (j : ℕ) (a : Five Form) (p : Params ℝ 2 1) :=
-  (∀ i, Holds j a.d (p.1 i)) ∧ (∀ i, Holds j a.w (p.2.1 0 i)) ∧
-  Holds j a.b (p.2.2.1 0) ∧ Holds j a.v (p.2.2.2.1 0) ∧ Holds j a.c p.2.2.2.2
+abbrev Tracks (j : ℕ) := XorFormBatch.Tracks (Holds j)
+abbrev Row := XorFormBatch.Row Form
+abbrev factor := XorFormBatch.factor literal
+abbrev row := XorFormBatch.row literal activate
+def slopes := XorFormBatch.slopes literal activate
 
-structure Row where
-  delta : Form
-  hiddenDelta : Form
-  readout : Form
-
-def factor (y : Form) := y * (literal (scale Q) - y)
-def row (v h o : Form) (t : ℤ) : Row :=
-  let a := activate h
-  let y := activate (o + v*a)
-  let δ := (y - literal t) * factor y
-  ⟨δ,δ*v*factor a,δ*a⟩
-
-def slopes (m : Five Form) : Five Form :=
-  let r := row m.v m.b m.c 0
-  let s := row m.v (m.b+m.w) (m.c+m.d) (scale Q)
-  let t := row m.v (m.b+m.w+m.w) (m.c+m.d+m.d) 0
-  ⟨s.delta+t.delta,s.hiddenDelta+t.hiddenDelta,
-   r.hiddenDelta+s.hiddenDelta+s.hiddenDelta+t.hiddenDelta,
-   r.readout+s.readout+s.readout+t.readout,r.delta+s.delta+s.delta+t.delta⟩
-
-private def lin (b w : Form) : Fin 4 → Form := ![b,b+w,b+w,b+w+w]
-private def target : Fin 4 → ℤ := ![0,scale Q,scale Q,0]
-
-variable {j : ℕ} {p : Params ℝ 2 1} {m : Five Form}
-
-private theorem linear {b w : Form} {c : ℝ} {v : Fin 2 → ℝ}
-    (hb : Holds j b c) (hw : ∀ i, Holds j w (v i)) (i : Fin 4) :
-    Holds j (lin b w i) (IntervalDotProduct.dot v (X i) + c) := by
-  fin_cases i <;> simp [IntervalDotProduct.dot,Fin.sum_univ_two,lin,X,bits]
-  · exact hb
-  · exact add_comm c (v 1) ▸ hb.sum (hw 1)
-  · exact add_comm c (v 0) ▸ hb.sum (hw 0)
-  · convert (hb.sum (hw 0)).sum (hw 1) using 1
-    ring
-
-private theorem factor_sound {a : Form} {x : ℝ} (h : Holds j a x) :
-    Holds j (factor a) (slope x) := h.prod ((Form.Holds.constant (XorGrid.one Q)).diff h)
-
-private theorem sample (h : Tracks j m p) (i : Fin 4) :
-    let r := row m.v (lin m.b m.w i) (lin m.c m.d i) (target i)
-    let g := gradient p (X i) (Y i)
-    Holds j r.delta g.2.2.2.2 ∧ Holds j r.hiddenDelta (g.2.2.1 0) ∧
-    Holds j r.readout (g.2.2.2.1 0) := by
-  obtain ⟨hd,hw,hb,hv,hc⟩ := h
-  have ha : Holds j (activate (lin m.b m.w i)) (hidden p (X i) 0) :=
-    (linear hb hw i).sig
-  have hy : Holds j (activate (lin m.c m.d i + m.v * activate (lin m.b m.w i)))
-      (predict p (X i)) := by
-    apply Form.Holds.sig
-    convert (linear hc hd i).sum (hv.prod ha) using 1
-    simp [SigmoidBackprop.logit,IntervalDotProduct.dot,Fin.sum_univ_one]
-    ring
-  have ht : Enc Q (pt (target i)) (Y i) := by
-    fin_cases i <;> norm_num [target,Y,targets,bits,SigmoidXor.target,Enc,pt]
-  have δ := (hy.diff (Form.Holds.constant ht)).prod (factor_sound hy)
-  exact ⟨δ,(δ.prod hv).prod (factor_sound ha),δ.prod ha⟩
-
-set_option maxHeartbeats 1600000 in
-theorem slopes_sound (h : Tracks j m p) : Tracks j (slopes m) (grad .sum X Y p) := by
-  have a := sample h 0
-  have b := sample h 1
-  have c := sample h 2
-  have d := sample h 3
-  simp only [grad,SigmoidBatch.factor,Rat.cast_one,one_smul,Fin.sum_univ_four,
-    Tracks,Prod.fst_add,Prod.snd_add,Pi.add_apply]
-  refine ⟨?_,?_,((a.2.1.sum b.2.1).sum c.2.1).sum d.2.1,
-    ((a.2.2.sum b.2.2).sum c.2.2).sum d.2.2,((a.1.sum b.1).sum c.1).sum d.1⟩
-  · intro i
-    fin_cases i <;> simp [gradient,X,bits]
-    · exact c.1.sum d.1
-    · exact b.1.sum d.1
-  · intro i
-    fin_cases i <;> simp [gradient,X,bits]
-    · exact c.2.1.sum d.2.1
-    · exact b.2.1.sum d.2.1
+theorem slopes_sound {j : ℕ} {p : Params ℝ 2 1} {m : Five Form} (h : Tracks j m p) :
+    Tracks j (slopes m) (grad .sum X Y p) :=
+  XorFormBatch.slopes_sound literal activate (Holds j)
+    ⟨Holds.constant,Holds.sum,Holds.diff,Holds.prod,Holds.sig⟩ h
 
 end GeneralizedIntervalArithmetic.XorBlocks

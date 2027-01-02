@@ -1332,7 +1332,8 @@ reversal. Using independent parameter intervals fails both checks.
 [XorBlockReplay](XorBlockReplay.lean) links the 100,000-step proof
 to the stored update rule and continues it through step 100,002.
 [XorShortRuns](XorShortRuns.lean) extends the continuous proof to
-100,128 with individually checked updates.
+100,128 with individually checked updates. [XorQuadraticRuns](XorQuadraticRuns.lean)
+extends it to 101,024 using second-order gradient bounds.
 The reversal window and a separate billion-step block ending at
 eight trillion still require their starting words. The
 [block certificates](experiments/sigmoid_xor/ROUNDING.md#lean-constant-displacement-blocks)
@@ -1352,6 +1353,22 @@ From the supplied words at step 30 million, Lean checks 512 updates
 in eleven windows. At step 100,000 the same approach falls back to
 checking every update. The [measurements and replay instructions](experiments/sigmoid_xor/ROUNDING.md#lean-replay-with-changing-displacements)
 cover both cases and two intermediate examples.
+
+## Second-order bounds for earlier training
+
+At step 100,000 the rounded increments change so quickly that the
+first-order bounds lose track of the next rounding cell. Fitting a
+quadratic to the stored parameters lets Lean enclose the gradient
+more tightly. Each proposed word must fit the polynomial with its
+residual interval, and each update must round to the next word.
+
+Starting at the verified 100,000-step checkpoint, Lean checks 972
+updates in 102 quadratic windows and 52 individually. The resulting
+theorem `XorQuadratic.continued` gives the seven stored words at
+step 101,024. The score comparison still ends at 100,000.
+From a supplied state at one million, the checker verifies 128 updates
+in one window. The [timings](experiments/sigmoid_xor/ROUNDING.md#second-order-gradient-bounds)
+show where the extra work of checking a quadratic pays off.
 
 ## Permanent stationarity after box entry
 
