@@ -1392,3 +1392,15 @@ name = "XorBlocks"
 
 [[lean_lib]]
 name = "XorBlockReplay"
+
+[[lean_lib]]
+name = "XorShortRound"
+
+[[lean_lib]]
+name = "XorShort"
+
+[[lean_lib]]
+name = "XorShortReplay"
+
+[[lean_lib]]
+name = "XorShortRuns"

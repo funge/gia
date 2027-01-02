@@ -51,7 +51,7 @@ variable {a : Lane} {j n : ℕ}
 theorem inside (a : Lane) (h : j ≤ n) : (a.band n).has (a.atStep j) :=
   ⟨Nat.le_add_right _ _,Nat.add_le_add_left (Nat.mul_le_mul_right _ h) _⟩
 
-private theorem offset {b : Band} (h : b.good) (t : ℕ) (ht : b.lo+t ≤ b.hi) :
+theorem offset {b : Band} (h : b.good) (t : ℕ) (ht : b.lo+t ≤ b.hi) :
     b.orient (val (b.lo+t)) = b.orient (val b.lo) + t*b.unit := by
   induction t with
   | zero => simp
@@ -92,7 +92,7 @@ theorem tracks (h : a.valid n = true) (hn : 0 < n) (hj : j ≤ n) :
 
 -- The candidate word is strictly closer than either neighbor. Use the
 -- actual nearest-word relation, allowing any implementation of it.
-private theorem center {b : Band} (h : b.good) {w r : Word} {x : ℝ}
+theorem center {b : Band} (h : b.good) {w r : Word} {x : ℝ}
     (hw : b.has w) (low : b.lo < w) (hr : NearestEven x r)
     (small : |x-val w| < (b.unit:ℝ)/2) : r = w := by
   have pred : b.has (w-1) := ⟨Nat.le_sub_one_of_lt low,(Nat.sub_le _ _).trans hw.2⟩
