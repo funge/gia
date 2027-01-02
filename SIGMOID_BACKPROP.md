@@ -1331,11 +1331,27 @@ reversal. Using independent parameter intervals fails both checks.
 
 [XorBlockReplay](XorBlockReplay.lean) links the 100,000-step proof
 to the stored update rule and continues it through step 100,002.
+[XorShortRuns](XorShortRuns.lean) extends the continuous proof to
+100,128 with individually checked updates.
 The reversal window and a separate billion-step block ending at
 eight trillion still require their starting words. The
 [block certificates](experiments/sigmoid_xor/ROUNDING.md#lean-constant-displacement-blocks)
 leave the gaps between windows open, including the question of
 whether the reversal is the first one after the peak.
+
+## When the rounded increment changes
+
+[XorShort](XorShort.lean) allows each coordinate's increment to vary
+within integer limits. In any prefix of the proposed path the average
+increment stays within those same limits. This lets one enclosure of
+the four-example gradient serve all steps of a short run. Lean derives
+the actual integer increment at each index and checks the two rounding
+operations before accepting the path.
+
+From the supplied words at step 30 million, Lean checks 512 updates
+in eleven windows. At step 100,000 the same approach falls back to
+checking every update. The [measurements and replay instructions](experiments/sigmoid_xor/ROUNDING.md#lean-replay-with-changing-displacements)
+cover both cases and two intermediate examples.
 
 ## Permanent stationarity after box entry
 

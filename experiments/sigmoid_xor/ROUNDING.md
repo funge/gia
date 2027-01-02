@@ -54,6 +54,9 @@ gives the first index from which the score stays strictly above P forever.
 * [XorBlockReplay.lean](../../XorBlockReplay.lean) continues the stored
   parameters to 100,002 and checks [three later windows](#lean-constant-displacement-blocks)
   from supplied starting words.
+* [XorShortRuns.lean](../../XorShortRuns.lean) extends the continuous
+  proof to 100,128 and checks [runs with changing displacements](#lean-replay-with-changing-displacements)
+  from supplied words at one, ten and thirty million updates.
 * [XorRounding.lean](../../XorRounding.lean) checks both updates on the
   three supplied word vectors around the reversal, including all seven
   rounded gradients and subtractions. It proves both score comparisons
@@ -171,6 +174,80 @@ adjacent equal increments within each window. Lean checks the proposals
 again from the named starting words using kernel reduction. Neither
 program is trusted for these checks. Proving entry into the later
 windows and excluding earlier score reversals remain open in Lean.
+
+## Lean replay with changing displacements
+
+At step 30 million, the first two updates each increase the magnitude
+of a direct weight by 18,733,615 binary64 spacings. The third increases
+it by 18,733,614. Over 512 steps the vector of increments changes 489
+times in the independent Decimal replay. Lean checks this path in six
+32-step and five 64-step windows.
+
+[The checker](../../XorShort.lean) takes a length and five pairs of
+positive bounds on raw word increments. Each parameter stays in one
+normal binade. If increments are in [l, h], the total after j steps
+is in [jl, jh]. For j > 0 divide by j to get an average in [l, h].
+This gives the same form c + j r as [the constant-increment
+proof](#lean-constant-displacement-blocks), now with an interval for r.
+All parameters share j. The batch evaluation produces an affine upper
+and lower bound for each gradient across the window.
+
+[XorShortRound](../../XorShortRound.lean) encloses the gradient in
+a single binade and widens both bounds by one gradient spacing to
+cover nearest-even rounding. Use the sign convention that a positive
+increment increases the parameter magnitude. If u is the parameter
+spacing and [L, H] bounds the signed update direction before halving,
+the checker chooses k from the lower bound and verifies
+
+    (2k − 1)u < L ≤ H < (2k + 1)u.
+
+It also checks l ≤ k ≤ h. These are integer operations on the
+144-bit fractional grid. The strict tests put every possible rounded
+gradient in the same subtraction cell. There is no assumption that
+the trajectory follows the proposed bounds. The checks first define
+a path by summing these k values. The bounds then hold for that path,
+and the gradient proof shows that the training rule follows it.
+`Window.replay` covers every intermediate word vector.
+
+[Proposal generation](../../XorShortReplay.lean) samples the stored
+updates, tries constant displacements when possible, then tries the
+varying bounds. It bisects inconclusive windows and uses individual
+checks below four steps. Sampling still costs work per step. The
+savings come from sharing the expensive gradient proof across steps.
+Lean checks the generated data by kernel reduction. It threads every
+output into the next check and verifies the total length and final
+words. Long sequences of individual checks use groups of 16 with
+shared endpoints to limit the cost of a single reduction.
+
+Only the sample beginning at 100,000 is linked to initialization.
+The three later results require their starting words. None certifies
+score monotonicity in the gaps or entry into the terminal box.
+
+Each timing below is one fresh Lean process on Apple Silicon, in CPU
+seconds, including imports and proposal generation. Imports alone took
+2.16 seconds. Other project checks ran concurrently. Both methods prove
+the same endpoints with `decide +kernel`. The baseline uses individual
+checks in groups of 16. The adaptive method uses the same grouping in
+the two earlier samples and attempts the full run in the two later ones.
+
+| Start | Updates | Varying windows | Individual checks left | Individual only (s) | Adaptive (s) |
+|---:|---:|---:|---:|---:|---:|
+| 100,000 | 128 | 0 | 128 | 19.66 | 20.27 |
+| 1,000,000 | 128 | 1 | 124 | 19.94 | 20.30 |
+| 10,000,000 | 128 | 12 | 0 | 23.42 | 10.68 |
+| 30,000,000 | 512 | 11 | 0 | 92.61 | 12.13 |
+
+The extra planning cost outweighed the savings in the first two
+samples. The later checks were about 2.2 and 7.6 times faster. These
+measurements cover only these samples. They give no overall speedup
+estimate for the eight-trillion-step replay.
+
+```sh
+lake build XorShortRuns
+lake env lean tests/XorShort.lean
+python3 -B tests/test_xor_blocks.py
+python3 -B experiments/sigmoid_xor/benchmark_short.py
+```
 
 ## Arithmetic assumptions
 
